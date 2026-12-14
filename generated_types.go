@@ -25,6 +25,13 @@ type (
 	BatchSearchResponse = generated.BatchSearchResponse
 	BatchSearchResult   = generated.BatchSearchResult
 
+	// Search context budget, citations, recency, stale-file sweep.
+	ContextBudget     = generated.ContextBudget
+	ContextInfo       = generated.ContextInfo
+	Citation          = generated.Citation
+	RecencyBoost      = generated.RecencyBoost
+	CleanupStaleFiles = generated.CleanupStaleFiles
+
 	// Compact-all.
 	CompactAllResponse = generated.CompactAllResponse
 	CompactAllSkipped  = generated.CompactAllSkipped

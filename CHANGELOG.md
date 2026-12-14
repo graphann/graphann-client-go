@@ -4,6 +4,22 @@ All notable changes to the `graphann` Go SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-14
+
+### Added
+
+- Search request fields `SearchRequest.ContextBudget`, `MinScore`, `MinScoreOn` and `Recency`. Each is sent only when set.
+- Search response fields `SearchResponse.Answerable`, `MinScoreApplied`, `RecencyApplied` and `Context`; `SearchResult.Tokens` and `Cite`.
+- `BatchSearchResult.Answerable`, `MinScoreApplied` and `Context` in a batch search.
+- `Index`, `CreateIndexRequest` and `UpdateIndexRequest` gain `ChunkerURL`, `ChunkerAPIKeyEnv`, `ChunkerMaxChunks`, `ChunkerTimeoutMS` (milliseconds), `RerankerURL`, `RerankerAPIKeyEnv` and `RerankerModel`. On `UpdateIndexRequest` they are pointers, so an empty string clears a group. The reranker and chunker are per-index services the server calls.
+- `Client.CleanupOrphansWithOptions` with `CleanupOrphansOptions.StaleFiles` sends `stale_files`; `CleanupOrphansResponse.StaleFiles` carries the sweep result. `CleanupOrphans` is unchanged.
+- `ExternalChunkerRequest`, `ExternalChunkerResponse` and `ExternalChunk` describe the webhook that the server calls on an index with `chunker_url`. Use them to implement a chunker endpoint.
+- `metadata_filter` accepts operator objects (`$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`).
+
+### Notes
+
+- The vendored spec comes from server commit `bb69c00c`. The server answers 502 `bad_gateway` for a failed external chunker and 429 `rate_limited` with `Retry-After` for a cluster search over its rate limit.
+
 ## [0.12.0] - 2026-11-06
 
 ### Added

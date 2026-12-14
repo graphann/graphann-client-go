@@ -72,7 +72,9 @@ func (c *Client) runSearch(ctx context.Context, suffix, tenantID, indexID string
 // query failing does not fail the batch: its slot in the response's
 // Responses carries Error instead of Results/Total. Bypasses the query
 // cache and singleflight envelope that Search uses — intended for
-// offline/pipeline callers, not interactive ones.
+// offline/pipeline callers, not interactive ones. Recency is refused in a
+// batch (400 for the whole batch). When an entry has Error set, its
+// Results is nil.
 func (c *Client) BatchSearch(ctx context.Context, tenantID, indexID string, req BatchSearchRequest) (*BatchSearchResponse, error) {
 	path := indexBasePath(tenantID, indexID) + "/search/batch"
 	var out BatchSearchResponse

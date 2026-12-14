@@ -186,6 +186,27 @@ func (e Compression) Valid() bool {
 	}
 }
 
+// Defines values for ContextInfoTokenCountSource.
+const (
+	ByteBound      ContextInfoTokenCountSource = "byte_bound"
+	LocalTokenizer ContextInfoTokenCountSource = "local_tokenizer"
+	Mixed          ContextInfoTokenCountSource = "mixed"
+)
+
+// Valid indicates whether the value is a known member of the ContextInfoTokenCountSource enum.
+func (e ContextInfoTokenCountSource) Valid() bool {
+	switch e {
+	case ByteBound:
+		return true
+	case LocalTokenizer:
+		return true
+	case Mixed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateAPIKeyRequestRole.
 const (
 	Admin  CreateAPIKeyRequestRole = "admin"
@@ -624,6 +645,24 @@ func (e SearchRequestGroupBy) Valid() bool {
 	}
 }
 
+// Defines values for SearchRequestMinScoreOn.
+const (
+	RerankScore SearchRequestMinScoreOn = "rerank_score"
+	Score       SearchRequestMinScoreOn = "score"
+)
+
+// Valid indicates whether the value is a known member of the SearchRequestMinScoreOn enum.
+func (e SearchRequestMinScoreOn) Valid() bool {
+	switch e {
+	case RerankScore:
+		return true
+	case Score:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SwitchEmbeddingModelRequestEmbeddingBackend.
 const (
 	SwitchEmbeddingModelRequestEmbeddingBackendLocalOnnx SwitchEmbeddingModelRequestEmbeddingBackend = "local_onnx"
@@ -946,6 +985,12 @@ type AdminCleanupResponse struct {
 
 	// Removed Absolute paths removed (or, under dry_run, that would be removed).
 	Removed []string `json:"removed"`
+
+	// StaleFiles Result of the stale `.part` and temporary file sweep of
+	// `POST /v1/admin/cleanup-orphans`. Present only when the sweep ran.
+	// When `dry_run` is true, `removed` lists what a real run would remove
+	// and nothing is deleted.
+	StaleFiles *CleanupStaleFiles `json:"stale_files,omitempty"`
 }
 
 // AdminGCResponse Body of `POST /v1/admin/gc`, written by IncrementalHandlers.RunGCAll.
@@ -1059,13 +1104,22 @@ type BatchSearchResponse struct {
 
 // BatchSearchResult defines model for BatchSearchResult.
 type BatchSearchResult struct {
-	// Error Set instead of `results`/`total` when this one query failed; the rest of the batch is unaffected.
+	// Answerable As `SearchResponse.answerable`, for a query that sets `min_score`.
+	Answerable *bool `json:"answerable,omitempty"`
+
+	// Context Set when the request had `context_budget`.
+	Context *ContextInfo `json:"context,omitempty"`
+
+	// Error Set when this one query failed, with an empty `results` and a `total` of 0; the rest of the batch is unaffected.
 	Error *string `json:"error,omitempty"`
 
 	// Exhaustive As `SearchResponse.exhaustive`, for a related walk in the batch.
-	Exhaustive *bool           `json:"exhaustive,omitempty"`
-	Results    *[]SearchResult `json:"results,omitempty"`
-	Total      *int            `json:"total,omitempty"`
+	Exhaustive *bool `json:"exhaustive,omitempty"`
+
+	// MinScoreApplied As `SearchResponse.min_score_applied`, for a query that sets `min_score`.
+	MinScoreApplied *bool           `json:"min_score_applied,omitempty"`
+	Results         *[]SearchResult `json:"results,omitempty"`
+	Total           *int            `json:"total,omitempty"`
 }
 
 // BulkDeleteByExternalIDsRequest defines model for BulkDeleteByExternalIDsRequest.
@@ -1111,6 +1165,40 @@ type ChunkResponse struct {
 	// Start Start byte offset in the original document.
 	Start *int    `json:"start,omitempty"`
 	Text  *string `json:"text,omitempty"`
+}
+
+// Citation defines model for Citation.
+type Citation struct {
+	// End UTF-8 byte offset of the sentence end, exclusive.
+	End int `json:"end"`
+
+	// Start UTF-8 byte offset of the sentence start in the passage `text`, on a code point boundary.
+	Start int `json:"start"`
+
+	// Text The cited sentence, equal to the bytes `[start, end)` of the passage `text`.
+	Text string `json:"text"`
+}
+
+// CleanupStaleFiles Result of the stale `.part` and temporary file sweep of
+// `POST /v1/admin/cleanup-orphans`. Present only when the sweep ran.
+// When `dry_run` is true, `removed` lists what a real run would remove
+// and nothing is deleted.
+type CleanupStaleFiles struct {
+	// Error Set when the sweep did not run to the end, for example when the transfer
+	// state was unreadable. Nothing is removed in that case.
+	Error *string `json:"error,omitempty"`
+
+	// Failed Number of files whose removal or listing failed. The sweep goes on after each.
+	Failed int `json:"failed"`
+
+	// FreedBytes Size of the files in `removed`.
+	FreedBytes int64 `json:"freed_bytes"`
+
+	// Protected Number of stale-looking files kept because a running or resumable transfer uses their directory.
+	Protected int `json:"protected"`
+
+	// Removed Absolute paths removed (or, under dry_run, that would be removed).
+	Removed []string `json:"removed"`
 }
 
 // ClearPendingResponse defines model for ClearPendingResponse.
@@ -1220,6 +1308,48 @@ type CompactResponseStatus string
 // math, and the migration playbook.
 type Compression string
 
+// ContextBudget Returns the passages of the `k`-result pool that fit a token budget.
+// Passages are taken in rank order. A passage that does not fit is
+// skipped and the scan goes on. A passage whose whitespace-normalised
+// text a kept passage already carries is dropped. Each kept passage
+// gains `tokens` and `cite`. The response gains `context`. Needs
+// passage text: it returns 400 with `filter.omit_text`, `group_by` or
+// `related_to`, and on a sharded index. It bypasses the result cache.
+// `k` is the pool size. Unset is the legacy response.
+type ContextBudget struct {
+	// Tokens The token budget.
+	Tokens int `json:"tokens"`
+}
+
+// ContextInfo Set when the request had `context_budget`.
+type ContextInfo struct {
+	Budget int `json:"budget"`
+
+	// Candidates Size of the pool the budget was applied to.
+	Candidates        int `json:"candidates"`
+	DroppedDuplicates int `json:"dropped_duplicates"`
+
+	// DroppedOverBudget Passages skipped because they did not fit the budget left at their turn.
+	DroppedOverBudget int `json:"dropped_over_budget"`
+
+	// TokenCountSource `local_tokenizer` counts in the vocabulary of the index's bundled
+	// embedding model (an index with its own vectors never uses it).
+	// `byte_bound` uses the text length in bytes, an upper bound for any
+	// tokenizer that spends at least one byte per token. `mixed` is both.
+	// A `local_tokenizer` count is not the count of the client's own model.
+	TokenCountSource ContextInfoTokenCountSource `json:"token_count_source"`
+
+	// TokensUsed Sum of `tokens` over the returned results; at most `budget`.
+	TokensUsed int `json:"tokens_used"`
+}
+
+// ContextInfoTokenCountSource `local_tokenizer` counts in the vocabulary of the index's bundled
+// embedding model (an index with its own vectors never uses it).
+// `byte_bound` uses the text length in bytes, an upper bound for any
+// tokenizer that spends at least one byte per token. `mixed` is both.
+// A `local_tokenizer` count is not the count of the client's own model.
+type ContextInfoTokenCountSource string
+
 // CreateAPIKeyRequest defines model for CreateAPIKeyRequest.
 type CreateAPIKeyRequest struct {
 	// Name Human-readable label stored alongside the key.
@@ -1304,6 +1434,25 @@ type CreateIndexRequest struct {
 	// clamped down at chunking time.
 	ChunkSize *int `json:"chunk_size,omitempty"`
 
+	// ChunkerApiKeyEnv ENV VAR NAME holding the chunker bearer key. Same rules as `reranker_api_key_env`. Requires `chunker_url`.
+	ChunkerApiKeyEnv *string `json:"chunker_api_key_env,omitempty"`
+
+	// ChunkerMaxChunks Largest number of chunks one document may yield. More is an error. 0 means 2000. Requires `chunker_url`.
+	ChunkerMaxChunks *int `json:"chunker_max_chunks,omitempty"`
+
+	// ChunkerTimeoutMs Total timeout of one chunker call in milliseconds. 0 means 10000. Requires `chunker_url`.
+	ChunkerTimeoutMs *int `json:"chunker_timeout_ms,omitempty"`
+
+	// ChunkerUrl Per-index external chunker. When set, ingest posts each document
+	// to this URL instead of using the in-process chunker (wire
+	// contract: `ExternalChunkerRequest`, `ExternalChunkerResponse`).
+	// Same URL rules as `reranker_url`. `chunk_size` and
+	// `chunk_overlap` are sent as hints. A failed call fails the whole
+	// ingest request with `502`; the server never falls back to the
+	// in-process chunker. Empty (the default) keeps the in-process
+	// chunker. Not replicated by `--raft`: set it on every node.
+	ChunkerUrl *string `json:"chunker_url,omitempty"`
+
 	// Compression On-disk compression mode for index embeddings. Determines how
 	// compaction persists per-vector data and consequently the storage
 	// footprint and search-time behavior.
@@ -1330,6 +1479,26 @@ type CreateIndexRequest struct {
 
 	// Name Human-readable index name.
 	Name string `json:"name"`
+
+	// RerankerApiKeyEnv ENV VAR NAME holding the reranker bearer key, sent as
+	// `Authorization: Bearer <value>`. Never send the key itself. The
+	// same name rules and `--embedding-key-env-allowlist` policy as
+	// `embedding_api_key_env` apply. Requires `reranker_url`. A named
+	// variable that is empty at search time counts as a rerank failure.
+	RerankerApiKeyEnv *string `json:"reranker_api_key_env,omitempty"`
+
+	// RerankerModel Model name sent in the reranker request body. Requires `reranker_url`. At most 256 bytes.
+	RerankerModel *string `json:"reranker_model,omitempty"`
+
+	// RerankerUrl Per-index cross-encoder reranker, a llama.cpp-compatible
+	// `/v1/rerank` endpoint. When set, searches on this index with
+	// `rerank=true` use it instead of the server-wide `--reranker-url`.
+	// Must be an `http` or `https` URL with a host, at most 2048 bytes.
+	// The URL is operator-provided and is not restricted to public
+	// addresses. Logs show it without credentials, query or fragment.
+	// Empty (the default) uses the server-wide reranker. Creating or
+	// changing it needs the admin role.
+	RerankerUrl *string `json:"reranker_url,omitempty"`
 }
 
 // CreateTenantRequest defines model for CreateTenantRequest.
@@ -1585,6 +1754,18 @@ type IndexInfo struct {
 	// `CreateIndexRequest.chunk_size`) and may be smaller.
 	ChunkSize *int `json:"chunk_size,omitempty"`
 
+	// ChunkerApiKeyEnv ENV VAR NAME holding the external chunker key, if set.
+	ChunkerApiKeyEnv *string `json:"chunker_api_key_env,omitempty"`
+
+	// ChunkerMaxChunks Largest chunk count per document. Absent means 2000.
+	ChunkerMaxChunks *int `json:"chunker_max_chunks,omitempty"`
+
+	// ChunkerTimeoutMs Chunker call timeout in milliseconds. Absent means 10000.
+	ChunkerTimeoutMs *int `json:"chunker_timeout_ms,omitempty"`
+
+	// ChunkerUrl Per-index external chunker URL, if set. Absent for an index on the in-process chunker. See `CreateIndexRequest.chunker_url`.
+	ChunkerUrl *string `json:"chunker_url,omitempty"`
+
 	// Compression On-disk compression mode for index embeddings. Determines how
 	// compaction persists per-vector data and consequently the storage
 	// footprint and search-time behavior.
@@ -1640,10 +1821,19 @@ type IndexInfo struct {
 	NumDocs   *int               `json:"num_docs,omitempty"`
 
 	// Path On-disk directory the index is stored under.
-	Path      *string          `json:"path,omitempty"`
-	Status    *IndexInfoStatus `json:"status,omitempty"`
-	TenantId  *string          `json:"tenant_id,omitempty"`
-	UpdatedAt *time.Time       `json:"updated_at,omitempty"`
+	Path *string `json:"path,omitempty"`
+
+	// RerankerApiKeyEnv ENV VAR NAME holding the per-index reranker key, if set.
+	RerankerApiKeyEnv *string `json:"reranker_api_key_env,omitempty"`
+
+	// RerankerModel Per-index reranker model name, if set.
+	RerankerModel *string `json:"reranker_model,omitempty"`
+
+	// RerankerUrl Per-index reranker URL, if set. Absent for an index on the server-wide reranker. See `CreateIndexRequest.reranker_url`.
+	RerankerUrl *string          `json:"reranker_url,omitempty"`
+	Status      *IndexInfoStatus `json:"status,omitempty"`
+	TenantId    *string          `json:"tenant_id,omitempty"`
+	UpdatedAt   *time.Time       `json:"updated_at,omitempty"`
 
 	// VectorsExternal True once the index has ingested at least one client-supplied
 	// (precomputed) vector -- meaning the stored vectors/codes live
@@ -2048,6 +2238,30 @@ type RebuildGraphResponse struct {
 // RebuildGraphResponseRebuilt defines model for RebuildGraphResponse.Rebuilt.
 type RebuildGraphResponseRebuilt bool
 
+// RecencyBoost A freshness boost added to the reranked pool before the cut to `k`.
+// The boost `weight * 2^(-age/half_life)` goes on the score that orders
+// the results: `rerank_score` when the reranker ran, `score` otherwise.
+// `weight` is in the units of that score. `age` is the time since the
+// RFC3339 string in the sidecar field, clamped at zero. A row whose field
+// is missing or not RFC3339 keeps its score. With `rerank`, the rerank
+// pool stays the one `candidate_k` and `k` give without `recency`. The
+// boost reorders the top `3*k` rows and never adds a row from outside
+// that pool. The response sets `recency_applied`. A request with
+// `recency` skips the result cache and returns 400 on a sharded index, in
+// related mode and in `search/batch`.
+type RecencyBoost struct {
+	// Field Sidecar metadata key that holds an RFC3339 timestamp.
+	Field string `json:"field"`
+
+	// HalfLife A Go duration such as `24h`. It must be positive.
+	//
+	// Example: 24h
+	HalfLife string `json:"half_life"`
+
+	// Weight The boost for a row of age zero, in score units. It must be positive and finite.
+	Weight float32 `json:"weight"`
+}
+
 // RelatedHop defines model for RelatedHop.
 type RelatedHop struct {
 	// Id External ID of the document this hop reached.
@@ -2097,9 +2311,35 @@ type SearchFilter struct {
 	// results.
 	ExcludeExternalIds *[]string `json:"exclude_external_ids,omitempty"`
 
-	// MetadataFilter Requires each key/value to match the chunk's sidecar
-	// metadata exactly. Keys absent from the chunk's sidecar fail
-	// the filter. Empty/absent map disables this filter.
+	// MetadataFilter Requires each key to match the chunk's sidecar metadata.
+	// Keys absent from the chunk's sidecar fail the filter, except
+	// under `$exists: false` and `$nin`. Empty/absent map disables
+	// this filter. All keys, and all operators of one key, AND.
+	//
+	// A value is an exact match unless it is an object whose keys
+	// all start with `$`. That object is an operator object with
+	// the operators `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`,
+	// `$in`, `$nin` and `$exists`. Example:
+	// `{"at": {"$gte": "2026-11-03T00:00:00Z"}, "severity": {"$in": [3, 4]}}`.
+	//
+	// Comparison is type strict, with no coercion between numbers
+	// and strings. A number operand matches numbers only. A string
+	// operand that parses as RFC3339 matches stored strings that
+	// parse as RFC3339, as instants, so offsets and fractions
+	// compare correctly. Any other string operand compares bytes
+	// against stored strings. `$in` and `$nin` take up to 64
+	// scalars and match scalar stored values only. `$ne` needs the
+	// key to be present. `$eq` and `$ne` accept any JSON value.
+	//
+	// An invalid operator returns 400: an unknown `$` name, an
+	// object that mixes `$` keys with other keys, a bool, null,
+	// list or object operand to an ordered operator, a non-list
+	// `$in`, a list over 64 entries, or a non-bool `$exists`. A
+	// literal object value whose keys all start with `$` cannot be
+	// matched exactly. Requests without operator objects behave as
+	// before. On a sharded index an operator filter needs every data
+	// node at filter revision 2. The coordinator discards the rows
+	// of a node without it.
 	MetadataFilter *map[string]interface{} `json:"metadata_filter,omitempty"`
 
 	// OmitMetadata Drops the `metadata` field from every result: the document's
@@ -2138,6 +2378,16 @@ type SearchRequest struct {
 	// `[k, 1000]`.
 	CandidateK *int `json:"candidate_k,omitempty"`
 
+	// ContextBudget Returns the passages of the `k`-result pool that fit a token budget.
+	// Passages are taken in rank order. A passage that does not fit is
+	// skipped and the scan goes on. A passage whose whitespace-normalised
+	// text a kept passage already carries is dropped. Each kept passage
+	// gains `tokens` and `cite`. The response gains `context`. Needs
+	// passage text: it returns 400 with `filter.omit_text`, `group_by` or
+	// `related_to`, and on a sharded index. It bypasses the result cache.
+	// `k` is the pool size. Unset is the legacy response.
+	ContextBudget *ContextBudget `json:"context_budget,omitempty"`
+
 	// Diversity Weight of the diverse frontier pick of a walk. Each hop expands
 	// the documents with the best path score minus `diversity` times
 	// their largest similarity to the documents it already picked, so
@@ -2167,7 +2417,8 @@ type SearchRequest struct {
 	// Unset (the default) is dense-only, byte-identical to the
 	// pre-`group_by` behavior. Requires `max_per_doc` to also be
 	// set. Not currently supported on a sharded index -- returns
-	// 400.
+	// 400. With `rerank`, `candidate_k` bounds the rerank pool
+	// on an index with one chunk per document.
 	GroupBy *SearchRequestGroupBy `json:"group_by,omitempty"`
 
 	// Hops Length of a related walk; needs `related_to`. 1 (the default) is
@@ -2178,7 +2429,9 @@ type SearchRequest struct {
 	// ranked by their best path, with `path`, `support` and
 	// `direct_score` set, and the response sets `exhaustive`. A walk of
 	// 2 hops runs 1 + `fanout` related searches; one of 3 runs
-	// 1 + 2 * `fanout`.
+	// 1 + 2 * `fanout`. On an index too small for the walk to reach `k`
+	// documents, the result is filled with the source's direct related
+	// documents, each with a one-hop `path`.
 	Hops *int `json:"hops,omitempty"`
 
 	// Hybrid Fuses the dense (semantic) results with a BM25 lexical
@@ -2199,13 +2452,50 @@ type SearchRequest struct {
 	// (no effect, no validation) when `group_by` is unset.
 	MaxPerDoc *int `json:"max_per_doc,omitempty"`
 
+	// MinScore Drop results whose `min_score_on` score is below this value, and
+	// add `answerable` and `min_score_applied` to the response. Absent
+	// leaves the response unchanged. The threshold runs on the final
+	// list, after rerank and `group_by`, so it never changes which
+	// candidates the reranker sees. Needs `min_score_on`. Refused with
+	// `related_to`. Applies to `/search` and `/search/batch` only; gRPC
+	// and org search ignore it.
+	//
+	// Scores are comparable within one embedding model, one index and
+	// one reranker. A cosine threshold tuned on one index does not carry
+	// to another, and a threshold stays in force after an embedding or
+	// reranker change, so retune it then.
+	MinScore *float32 `json:"min_score,omitempty"`
+
+	// MinScoreOn The score `min_score` compares. Required with `min_score`, with
+	// no default. `rerank_score` needs `rerank: true`; if the reranker
+	// did not run (none configured, a failed call, or a vector-only
+	// query) the results come back unfiltered and `min_score_applied`
+	// is false. `score` is refused with `hybrid: true`, because the
+	// hybrid order is RRF and not the order of `score`.
+	MinScoreOn *SearchRequestMinScoreOn `json:"min_score_on,omitempty"`
+
 	// NovelOnly Drop walk results that the source's own related list of its 50
 	// nearest documents already holds, so only documents reached through
-	// other documents remain. Needs `hops` of 2 or 3.
+	// other documents remain. On an index too small to hold `k` documents
+	// past that list, the list is shortened so that `k` can remain. Needs
+	// `hops` of 2 or 3.
 	NovelOnly *bool `json:"novel_only,omitempty"`
 
 	// Query Text query for semantic search.
 	Query *string `json:"query,omitempty"`
+
+	// Recency A freshness boost added to the reranked pool before the cut to `k`.
+	// The boost `weight * 2^(-age/half_life)` goes on the score that orders
+	// the results: `rerank_score` when the reranker ran, `score` otherwise.
+	// `weight` is in the units of that score. `age` is the time since the
+	// RFC3339 string in the sidecar field, clamped at zero. A row whose field
+	// is missing or not RFC3339 keeps its score. With `rerank`, the rerank
+	// pool stays the one `candidate_k` and `k` give without `recency`. The
+	// boost reorders the top `3*k` rows and never adds a row from outside
+	// that pool. The response sets `recency_applied`. A request with
+	// `recency` skips the result cache and returns 400 on a sharded index, in
+	// related mode and in `search/batch`.
+	Recency *RecencyBoost `json:"recency,omitempty"`
 
 	// RelatedTo The external ID of a stored document. When set, the request is a
 	// related search from that document instead of a query: the server
@@ -2260,11 +2550,28 @@ type SearchRequest struct {
 // Unset (the default) is dense-only, byte-identical to the
 // pre-`group_by` behavior. Requires `max_per_doc` to also be
 // set. Not currently supported on a sharded index -- returns
-// 400.
+// 400. With `rerank`, `candidate_k` bounds the rerank pool
+// on an index with one chunk per document.
 type SearchRequestGroupBy string
+
+// SearchRequestMinScoreOn The score `min_score` compares. Required with `min_score`, with
+// no default. `rerank_score` needs `rerank: true`; if the reranker
+// did not run (none configured, a failed call, or a vector-only
+// query) the results come back unfiltered and `min_score_applied`
+// is false. `score` is refused with `hybrid: true`, because the
+// hybrid order is RRF and not the order of `score`.
+type SearchRequestMinScoreOn string
 
 // SearchResponse defines model for SearchResponse.
 type SearchResponse struct {
+	// Answerable Set only when the request carries `min_score` and it was applied.
+	// False when no result reached the threshold, so the index holds
+	// nothing relevant by that measure.
+	Answerable *bool `json:"answerable,omitempty"`
+
+	// Context Set when the request had `context_budget`.
+	Context *ContextInfo `json:"context,omitempty"`
+
 	// DegradedShards Identifiers of degraded shards, when present.
 	DegradedShards *[]string `json:"degraded_shards,omitempty"`
 
@@ -2274,10 +2581,22 @@ type SearchResponse struct {
 	// path.
 	Exhaustive *bool `json:"exhaustive,omitempty"`
 
+	// MinScoreApplied Set only when the request carries `min_score`. False when
+	// `min_score_on` is `rerank_score` and the reranker did not run; the
+	// results are then unfiltered and `answerable` is absent.
+	MinScoreApplied *bool `json:"min_score_applied,omitempty"`
+
 	// Partial Whether one or more shards did not return complete results.
 	Partial *bool `json:"partial,omitempty"`
 
-	// RerankApplied Whether the server applied reranking. May be absent on older servers or when reranking was not requested.
+	// RecencyApplied Set to true when the request carried a `recency` boost.
+	RecencyApplied *bool `json:"recency_applied,omitempty"`
+
+	// RerankApplied Whether the server applied reranking. Absent when reranking was not
+	// requested. On a single-node response it is set only for an index with
+	// its own `reranker_url`: `false` means that reranker failed (or no
+	// result had text) and the rows are first-stage. A sharded response always
+	// sets it when `rerank` was requested.
 	RerankApplied *bool           `json:"rerank_applied,omitempty"`
 	Results       *[]SearchResult `json:"results,omitempty"`
 
@@ -2289,11 +2608,18 @@ type SearchResponse struct {
 
 	// ShardsTotal Total shards targeted by a sharded search.
 	ShardsTotal *int `json:"shards_total,omitempty"`
-	Total       *int `json:"total,omitempty"`
+
+	// Total Number of results returned, after any `min_score` threshold.
+	Total *int `json:"total,omitempty"`
 }
 
 // SearchResult defines model for SearchResult.
 type SearchResult struct {
+	// Cite Set with `context_budget` on a text query; up to 2 sentences of
+	// `text` that best match the query, in text order. Absent for a
+	// vector query or when no sentence shares a query term.
+	Cite *[]Citation `json:"cite,omitempty"`
+
 	// DirectScore Set by a related walk; the similarity of this document to the
 	// source itself. A path score well above it marks a relation that a
 	// direct related search would rank low.
@@ -2309,7 +2635,8 @@ type SearchResult struct {
 
 	// Path Set by a related walk (`hops` of 2 or 3): the best path from the
 	// source to this document, the source left out. `score` is then the
-	// product of the path's hop scores.
+	// product of the path's hop scores. A path of one hop marks a direct
+	// related document that fills a walk on a small index.
 	Path *[]RelatedHop `json:"path,omitempty"`
 
 	// RerankScore Cross-encoder relevance score, in the reranker's native
@@ -2332,6 +2659,9 @@ type SearchResult struct {
 	// Support Set by a related walk; the number of paths the walk found to this document.
 	Support *int    `json:"support,omitempty"`
 	Text    *string `json:"text,omitempty"`
+
+	// Tokens Set with `context_budget`; the token count of `text`, counted as `context.token_count_source` says.
+	Tokens *int `json:"tokens,omitempty"`
 }
 
 // SearchResult_Metadata Chunk metadata merged with arbitrary user metadata.
@@ -2503,6 +2833,25 @@ type UpdateIndexRequest struct {
 	// a loaded LiveIndex immediately — no restart required.
 	Approximate *bool `json:"approximate,omitempty"`
 
+	// ChunkerApiKeyEnv ENV VAR NAME holding the chunker bearer key. Same rules as `reranker_api_key_env`. Requires `chunker_url`.
+	ChunkerApiKeyEnv *string `json:"chunker_api_key_env,omitempty"`
+
+	// ChunkerMaxChunks Largest number of chunks one document may yield. More is an error. 0 means 2000. Requires `chunker_url`.
+	ChunkerMaxChunks *int `json:"chunker_max_chunks,omitempty"`
+
+	// ChunkerTimeoutMs Total timeout of one chunker call in milliseconds. 0 means 10000. Requires `chunker_url`.
+	ChunkerTimeoutMs *int `json:"chunker_timeout_ms,omitempty"`
+
+	// ChunkerUrl Per-index external chunker. When set, ingest posts each document
+	// to this URL instead of using the in-process chunker (wire
+	// contract: `ExternalChunkerRequest`, `ExternalChunkerResponse`).
+	// Same URL rules as `reranker_url`. `chunk_size` and
+	// `chunk_overlap` are sent as hints. A failed call fails the whole
+	// ingest request with `502`; the server never falls back to the
+	// in-process chunker. Set to an empty string to clear the whole
+	// chunker group. Empty (the default) keeps the in-process chunker. Not replicated by `--raft`: set it on every node.
+	ChunkerUrl *string `json:"chunker_url,omitempty"`
+
 	// Compression Advisory compression preference for the next compaction. Updating
 	// this field does NOT migrate existing on-disk data — it only sets
 	// the mode that LiveIndex.Compact will use the next time it runs.
@@ -2541,6 +2890,27 @@ type UpdateIndexRequest struct {
 
 	// Name New index name.
 	Name *string `json:"name,omitempty"`
+
+	// RerankerApiKeyEnv ENV VAR NAME holding the reranker bearer key, sent as
+	// `Authorization: Bearer <value>`. Never send the key itself. The
+	// same name rules and `--embedding-key-env-allowlist` policy as
+	// `embedding_api_key_env` apply. Requires `reranker_url`. A named
+	// variable that is empty at search time counts as a rerank failure.
+	RerankerApiKeyEnv *string `json:"reranker_api_key_env,omitempty"`
+
+	// RerankerModel Model name sent in the reranker request body. Requires `reranker_url`. At most 256 bytes.
+	RerankerModel *string `json:"reranker_model,omitempty"`
+
+	// RerankerUrl Per-index cross-encoder reranker, a llama.cpp-compatible
+	// `/v1/rerank` endpoint. When set, searches on this index with
+	// `rerank=true` use it instead of the server-wide `--reranker-url`.
+	// Must be an `http` or `https` URL with a host, at most 2048 bytes.
+	// The URL is operator-provided and is not restricted to public
+	// addresses. Logs show it without credentials, query or fragment.
+	// Set to an empty string to clear the whole
+	// reranker group. Empty (the default) uses the server-wide reranker. Setting any of these
+	// fields needs the admin role.
+	RerankerUrl *string `json:"reranker_url,omitempty"`
 }
 
 // UpdateIndexRequestCompression Advisory compression preference for the next compaction. Updating
@@ -2626,6 +2996,9 @@ type BackupDisabled struct {
 	Error *string `json:"error,omitempty"`
 }
 
+// BadGateway defines model for BadGateway.
+type BadGateway = ErrorEnvelope
+
 // BadRequest defines model for BadRequest.
 type BadRequest = ErrorEnvelope
 
@@ -2691,6 +3064,12 @@ type CleanupOrphansParams struct {
 	// DryRun When true, report what would be removed without deleting anything.
 	// The response echoes this flag and `removed` lists the candidates.
 	DryRun *bool `form:"dry_run,omitempty" json:"dry_run,omitempty"`
+
+	// StaleFiles Switches the stale-file sweep on or off for this call. When absent,
+	// the `GRAPHANN_SWEEP_STALE_FILES` environment variable decides, and
+	// the sweep is on when the variable is unset. `dry_run` applies to
+	// this sweep too.
+	StaleFiles *bool `form:"stale_files,omitempty" json:"stale_files,omitempty"`
 }
 
 // ListAllJobsParams defines parameters for ListAllJobs.

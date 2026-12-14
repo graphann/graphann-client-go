@@ -102,6 +102,19 @@ type Index struct {
 	EmbeddingEndpoint  string `json:"embedding_endpoint,omitempty"`
 	EmbeddingDimension int    `json:"embedding_dimension,omitempty"`
 	EmbeddingAPIKeyEnv string `json:"embedding_api_key_env,omitempty"`
+
+	// Per-index reranker. Empty URL means the server-wide reranker.
+	RerankerURL       string `json:"reranker_url,omitempty"`
+	RerankerModel     string `json:"reranker_model,omitempty"`
+	RerankerAPIKeyEnv string `json:"reranker_api_key_env,omitempty"`
+
+	// Per-index external chunker. Empty URL means the in-process chunker.
+	// ChunkerTimeoutMS is in milliseconds; zero means the server default of 10000.
+	// ChunkerMaxChunks zero means the server default of 2000.
+	ChunkerURL       string `json:"chunker_url,omitempty"`
+	ChunkerAPIKeyEnv string `json:"chunker_api_key_env,omitempty"`
+	ChunkerTimeoutMS int    `json:"chunker_timeout_ms,omitempty"`
+	ChunkerMaxChunks int    `json:"chunker_max_chunks,omitempty"`
 }
 
 // CreateIndexRequest is the body for POST /v1/tenants/{tid}/indexes.
@@ -122,6 +135,24 @@ type CreateIndexRequest struct {
 	// ChunkOverlap overrides the chunker overlap in bytes. It must be >= 0
 	// and strictly less than ChunkSize.
 	ChunkOverlap int `json:"chunk_overlap,omitempty"`
+
+	// RerankerURL is a per-index llama.cpp-compatible /v1/rerank endpoint used
+	// by searches with Rerank=true instead of the server-wide reranker. Needs
+	// the admin role. RerankerModel and RerankerAPIKeyEnv require it;
+	// RerankerAPIKeyEnv is an ENV VAR NAME, never the key.
+	RerankerURL       string `json:"reranker_url,omitempty"`
+	RerankerModel     string `json:"reranker_model,omitempty"`
+	RerankerAPIKeyEnv string `json:"reranker_api_key_env,omitempty"`
+
+	// ChunkerURL is a per-index external chunker the server calls at ingest
+	// (wire contract: ExternalChunkerRequest and ExternalChunkerResponse). A
+	// failed call fails the ingest request with 502. ChunkerAPIKeyEnv is an ENV
+	// VAR NAME. ChunkerTimeoutMS is in milliseconds (0-120000, 0 means 10000);
+	// ChunkerMaxChunks is 0-100000 (0 means 2000). The three need ChunkerURL.
+	ChunkerURL       string `json:"chunker_url,omitempty"`
+	ChunkerAPIKeyEnv string `json:"chunker_api_key_env,omitempty"`
+	ChunkerTimeoutMS int    `json:"chunker_timeout_ms,omitempty"`
+	ChunkerMaxChunks int    `json:"chunker_max_chunks,omitempty"`
 }
 
 // UpdateIndexRequest is the body for PATCH /v1/tenants/{tid}/indexes/{iid}.
@@ -150,6 +181,18 @@ type UpdateIndexRequest struct {
 	// EmbeddingAPIKeyEnv names the ENV VAR holding the backend key —
 	// never send the key itself in this field.
 	EmbeddingAPIKeyEnv *string `json:"embedding_api_key_env,omitempty"`
+
+	// RerankerURL sets the per-index reranker; a pointer to "" clears the whole
+	// reranker group. Needs the admin role. See CreateIndexRequest.
+	RerankerURL       *string `json:"reranker_url,omitempty"`
+	RerankerModel     *string `json:"reranker_model,omitempty"`
+	RerankerAPIKeyEnv *string `json:"reranker_api_key_env,omitempty"`
+	// ChunkerURL sets the per-index external chunker; a pointer to "" clears the
+	// whole chunker group. ChunkerTimeoutMS is in milliseconds.
+	ChunkerURL       *string `json:"chunker_url,omitempty"`
+	ChunkerAPIKeyEnv *string `json:"chunker_api_key_env,omitempty"`
+	ChunkerTimeoutMS *int    `json:"chunker_timeout_ms,omitempty"`
+	ChunkerMaxChunks *int    `json:"chunker_max_chunks,omitempty"`
 }
 
 // ListIndexesResponse is the body returned by GET /v1/tenants/{tid}/indexes.
@@ -381,8 +424,11 @@ type SearchFilter struct {
 	RepoIDs []string `json:"repo_ids,omitempty"`
 	// ExcludeExternalIDs strips chunks whose ExternalID is in the list.
 	ExcludeExternalIDs []string `json:"exclude_external_ids,omitempty"`
-	// MetadataFilter requires each key/value to match the chunk's
-	// sidecar metadata exactly.
+	// MetadataFilter requires each key to match the chunk's sidecar metadata.
+	// A plain value is an exact match. An object whose keys all start with $ is
+	// an operator object ($eq, $ne, $gt, $gte, $lt, $lte, $in, $nin, $exists),
+	// for example {"at": {"$gte": "2026-11-03T00:00:00Z"}, "severity": {"$in": [3, 4]}}.
+	// All keys, and all operators of one key, AND.
 	MetadataFilter map[string]any `json:"metadata_filter,omitempty"`
 	// Equals is a generic metadata pre-filter: every key/value pair must
 	// match the chunk's stored metadata (string equality).
@@ -473,7 +519,31 @@ type SearchRequest struct {
 	// Diversity (0-1) weights the diverse frontier pick of a walk. Needs
 	// Hops of 2 or 3. Zero expands the Fanout best paths.
 	Diversity float32 `json:"diversity,omitempty"`
+
+	// ContextBudget returns the passages of the K-result pool that fit a token
+	// budget, with duplicates dropped and citations added. The response then
+	// carries Context. Nil leaves the response as it was.
+	ContextBudget *ContextBudget `json:"context_budget,omitempty"`
+
+	// MinScore drops results whose MinScoreOn score is below it and adds
+	// Answerable and MinScoreApplied to the response. A pointer so that a
+	// threshold of 0 is sent. Needs MinScoreOn.
+	MinScore *float32 `json:"min_score,omitempty"`
+
+	// MinScoreOn names the score MinScore compares: MinScoreOnScore or
+	// MinScoreOnRerankScore. Required with MinScore.
+	MinScoreOn string `json:"min_score_on,omitempty"`
+
+	// Recency adds a freshness boost to the reranked pool before the cut to K.
+	// Nil leaves the request and response unchanged.
+	Recency *RecencyBoost `json:"recency,omitempty"`
 }
+
+// Values for SearchRequest.MinScoreOn.
+const (
+	MinScoreOnScore       = "score"
+	MinScoreOnRerankScore = "rerank_score"
+)
 
 // SearchGroupByDocument is the only supported SearchRequest.GroupBy value.
 const SearchGroupByDocument = "document"
@@ -508,6 +578,11 @@ type SearchResult struct {
 	// DirectScore is the similarity of this document to the source itself.
 	// Set by a related walk.
 	DirectScore *float32 `json:"direct_score,omitempty"`
+	// Tokens is the token count of Text. Set with ContextBudget.
+	Tokens int `json:"tokens,omitempty"`
+	// Cite lists up to 2 sentences of Text that best match a text query. Set
+	// with ContextBudget.
+	Cite []Citation `json:"cite,omitempty"`
 }
 
 // RelatedHop is one step of SearchResult.Path.
@@ -549,6 +624,41 @@ type SearchResponse struct {
 	// RerankApplied reports whether the server applied reranking. Nil means
 	// the server did not report this field; false explicitly means skipped.
 	RerankApplied *bool `json:"rerank_applied,omitempty"`
+
+	// RecencyApplied is true when the request carried a Recency boost.
+	RecencyApplied *bool `json:"recency_applied,omitempty"`
+	// Answerable is set only when the request carried MinScore and it was
+	// applied. False means no result reached the threshold.
+	Answerable *bool `json:"answerable,omitempty"`
+	// MinScoreApplied is set only when the request carried MinScore. False
+	// means MinScoreOn was rerank_score and the reranker did not run, so the
+	// results are unfiltered.
+	MinScoreApplied *bool `json:"min_score_applied,omitempty"`
+	// Context reports how a ContextBudget was spent.
+	Context *ContextInfo `json:"context,omitempty"`
+}
+
+// ExternalChunkerRequest is the body the server POSTs to an index's
+// ChunkerURL, one request per document. Implement a chunker endpoint with it.
+type ExternalChunkerRequest struct {
+	Text string `json:"text"`
+	// ChunkSize and ChunkOverlap are hints; both are 0 when the index sets none.
+	ChunkSize    int `json:"chunk_size"`
+	ChunkOverlap int `json:"chunk_overlap"`
+}
+
+// ExternalChunk is one chunk in an ExternalChunkerResponse.
+type ExternalChunk struct {
+	// Text must not be empty.
+	Text string `json:"text"`
+	// Start and End are optional offsets in the document, stored as given.
+	Start *int `json:"start,omitempty"`
+	End   *int `json:"end,omitempty"`
+}
+
+// ExternalChunkerResponse is the 200 answer of a chunker endpoint, at most 16 MiB.
+type ExternalChunkerResponse struct {
+	Chunks []ExternalChunk `json:"chunks"`
 }
 
 // LiveStatsResponse is the body returned by GET .../live-stats.
@@ -789,6 +899,8 @@ type CleanupOrphansResponse struct {
 	FreedBytes int64    `json:"freed_bytes"`
 	MinAge     string   `json:"min_age,omitempty"`
 	DryRun     bool     `json:"dry_run,omitempty"`
+	// StaleFiles is present only when the stale-file sweep ran.
+	StaleFiles *CleanupStaleFiles `json:"stale_files,omitempty"`
 }
 
 // GCResponse is the body returned by both POST .../indexes/{iid}/gc and

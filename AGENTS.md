@@ -12,7 +12,7 @@ All methods take a `context.Context` first and return `(*T, error)` (or just
 ## Install
 
 Install the GitHub release with
-`go get github.com/graphann/graphann-client-go@v0.12.0`;
+`go get github.com/graphann/graphann-client-go@v0.13.0`;
 see [README installation](README.md#install).
 
 ## Client construction + auth
@@ -134,6 +134,58 @@ for _, hit := range sr.Results {
     _ = hit.RerankScore
 }
 ```
+
+### Context budget, min_score, recency, citations
+
+Answer-grounding options (each sent only when set):
+
+- `ContextBudget` returns the passages of the `k`-result pool that fit a token budget (1 to 32768), with exact duplicates dropped. Each kept result gains `tokens` and, for a text query, `cite` (up to 2 best-matching sentences with UTF-8 byte offsets). The response gains `context`. The server returns 400 with `filter.omit_text`, `group_by`, `related_to`, or on a sharded index.
+- `MinScore` drops results below a score; `MinScoreOn` (`score` or `rerank_score`) is required with it. The response gains `answerable` (false when nothing reached the threshold) and `min_score_applied` (false when `rerank_score` was asked but the reranker did not run, so results are unfiltered). `score` is refused with `hybrid`; both are refused with `related_to`.
+- `Recency` boosts fresh documents: `weight * 2^(-age/half_life)` is added to the score, where `age` comes from an RFC3339 string in the sidecar `field`. The response sets `recency_applied`. The server returns 400 on a sharded index, in related mode and in a batch.
+
+Limits: `context_budget.tokens` must be 1 to 32768. A request with `context_budget` or `recency` skips the server's result cache. The `tokens` counts come from the server's tokenizer (`context.token_count_source` says which), not from your model, so leave headroom.
+
+Compatibility: an older server returns 400 for an option it does not know, because it decodes requests with `DisallowUnknownFields`. The SDKs do not send unset options. The options below need server v4.151.81 or later, the first tag that contains `bb69c00c`.
+
+```go
+minScore := float32(0.35)
+sr, err := c.Search(ctx, tnt.ID, idx.ID, graphann.SearchRequest{
+    Query:         "refund policy",
+    K:             20,
+    ContextBudget: &graphann.ContextBudget{Tokens: 2000},
+    MinScore:      &minScore,
+    MinScoreOn:    graphann.MinScoreOnScore,
+    Recency:       &graphann.RecencyBoost{Field: "published_at", HalfLife: "720h", Weight: 0.05},
+})
+if err != nil {
+    return err
+}
+if sr.Answerable != nil && !*sr.Answerable {
+    // nothing relevant by this measure: do not answer from this index
+}
+for _, hit := range sr.Results {
+    for _, cite := range hit.Cite {
+        _ = hit.Text[cite.Start:cite.End] // equals cite.Text
+    }
+}
+```
+
+### Per-index chunker and reranker
+
+Set them on `CreateIndexRequest` at create, or change them with `UpdateIndexRequest`. Setting `chunker_url` or `reranker_url` to `""` clears that whole group. `*_api_key_env` is the NAME of an environment variable on the server, never the key. `chunker_timeout_ms` (milliseconds, 0 = 10000, max 120000) and `chunker_max_chunks` (0 = 2000, max 100000) bound one chunker call. Index create is admin-only, and changing these fields on update needs the admin role. Operators should set the server flag `--embedding-key-env-allowlist` to limit which env vars a caller can name. A chunker endpoint built from the exported `ExternalChunkerRequest` and `ExternalChunkerResponse` types must authenticate the server's key and must not trust the request body.
+
+```go
+idx, err := c.CreateIndex(ctx, tnt.ID, graphann.CreateIndexRequest{
+    Name:             "docs",
+    ChunkerURL:       "https://chunker.internal/split",
+    ChunkerAPIKeyEnv: "CHUNKER_KEY", // env var NAME on the server
+    ChunkerTimeoutMS: 5000,
+})
+```
+
+### Orphan sweep: stale files
+
+The orphan sweep also removes stale `.part` and `.tmp.<digits>` files that are at least 24 h old. The server default is on; pass `stale_files=false` to skip it. Pass `CleanupOrphansOptions{StaleFiles: &off}` to `CleanupOrphansWithOptions` with `off := false` to skip it. The result `stale_files` has `removed`, `freed_bytes`, `failed`, `protected` and `error`.
 
 ## Bulk ingest with defer_save / bulk + FlushIndex
 

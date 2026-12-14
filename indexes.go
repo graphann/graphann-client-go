@@ -171,12 +171,32 @@ func (c *Client) UpsertResource(ctx context.Context, tenantID, indexID, resource
 // removed without touching disk. The returned response echoes the
 // effective min_age and dry_run so callers can confirm what happened.
 func (c *Client) CleanupOrphans(ctx context.Context, minAge time.Duration, dryRun bool) (*CleanupOrphansResponse, error) {
+	return c.CleanupOrphansWithOptions(ctx, CleanupOrphansOptions{MinAge: minAge, DryRun: dryRun})
+}
+
+// CleanupOrphansOptions are the query parameters of POST /v1/admin/cleanup-orphans.
+type CleanupOrphansOptions struct {
+	// StaleFiles switches the stale .part and temporary file sweep on or off
+	// for this call. Nil leaves the decision to the server, which runs the sweep
+	// unless GRAPHANN_SWEEP_STALE_FILES turns it off.
+	StaleFiles *bool
+	// MinAge and DryRun are as in CleanupOrphans.
+	MinAge time.Duration
+	DryRun bool
+}
+
+// CleanupOrphansWithOptions is CleanupOrphans with the stale_files switch.
+// When the sweep runs, the response carries StaleFiles.
+func (c *Client) CleanupOrphansWithOptions(ctx context.Context, o CleanupOrphansOptions) (*CleanupOrphansResponse, error) {
 	q := url.Values{}
-	if minAge > 0 {
-		q.Set("min_age", minAge.String())
+	if o.MinAge > 0 {
+		q.Set("min_age", o.MinAge.String())
 	}
-	if dryRun {
-		q.Set("dry_run", strconv.FormatBool(dryRun))
+	if o.DryRun {
+		q.Set("dry_run", strconv.FormatBool(o.DryRun))
+	}
+	if o.StaleFiles != nil {
+		q.Set("stale_files", strconv.FormatBool(*o.StaleFiles))
 	}
 	var out CleanupOrphansResponse
 	opts := &requestOpts{}
