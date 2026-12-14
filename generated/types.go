@@ -1946,7 +1946,7 @@ type LLMSettings struct {
 	MaxTokens   *int                 `json:"max_tokens,omitempty"`
 	Model       *string              `json:"model,omitempty"`
 	Provider    *LLMSettingsProvider `json:"provider,omitempty"`
-	Temperature *float32             `json:"temperature,omitempty"`
+	Temperature *float64             `json:"temperature,omitempty"`
 }
 
 // LLMSettingsProvider defines model for LLMSettings.Provider.
@@ -1961,7 +1961,7 @@ type LLMSettingsPatch struct {
 	MaxTokens   *int                      `json:"max_tokens,omitempty"`
 	Model       *string                   `json:"model,omitempty"`
 	Provider    *LLMSettingsPatchProvider `json:"provider,omitempty"`
-	Temperature *float32                  `json:"temperature,omitempty"`
+	Temperature *float64                  `json:"temperature,omitempty"`
 }
 
 // LLMSettingsPatchProvider defines model for LLMSettingsPatch.Provider.
@@ -2067,10 +2067,10 @@ type LiveStatsResponse struct {
 	BaseDeletedChunks *int `json:"base_deleted_chunks,omitempty"`
 
 	// BaseDeletedFraction Rebuild advisory: fraction of the compacted base that is tombstoned (base_deleted_chunks / base size). Always 0 in the not-loaded fallback.
-	BaseDeletedFraction *float32 `json:"base_deleted_fraction,omitempty"`
+	BaseDeletedFraction *float64 `json:"base_deleted_fraction,omitempty"`
 
 	// CompressionRatio raw_bytes / index_size_bytes (how many times smaller the index is than the raw float32 vectors). 0 before anything is persisted.
-	CompressionRatio *float32 `json:"compression_ratio,omitempty"`
+	CompressionRatio *float64 `json:"compression_ratio,omitempty"`
 
 	// DeletedChunks Number of deleted chunks.
 	DeletedChunks *int `json:"deleted_chunks,omitempty"`
@@ -2259,7 +2259,7 @@ type RecencyBoost struct {
 	HalfLife string `json:"half_life"`
 
 	// Weight The boost for a row of age zero, in score units. It must be positive and finite.
-	Weight float32 `json:"weight"`
+	Weight float64 `json:"weight"`
 }
 
 // RelatedHop defines model for RelatedHop.
@@ -2814,7 +2814,7 @@ type TenantQuotaResponse struct {
 	MaxStorageGb int `json:"max_storage_gb"`
 
 	// UsedStorageGb Current on-disk usage in GB, refreshed periodically.
-	UsedStorageGb float32 `json:"used_storage_gb"`
+	UsedStorageGb float64 `json:"used_storage_gb"`
 }
 
 // TenantResponse defines model for TenantResponse.

@@ -2,8 +2,43 @@ package graphann
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"math"
 	"net/url"
 )
+
+// Bounds of ContextBudget.Tokens, as the server enforces them.
+const (
+	minContextBudgetTokens = 1
+	maxContextBudgetTokens = 32768
+)
+
+// validateSearchRequest repeats the server checks that need only the request:
+// min_score and min_score_on go together, min_score is finite, and
+// context_budget.tokens is within bounds. The error wraps ErrValidation.
+func validateSearchRequest(req *SearchRequest) error {
+	return validateSearchOptions(req.MinScore, req.MinScoreOn, req.ContextBudget)
+}
+
+func validateSearchOptions(minScore *float32, minScoreOn string, budget *ContextBudget) error {
+	if minScore == nil {
+		if minScoreOn != "" {
+			return errors.Join(ErrValidation, errors.New("min_score_on requires min_score"))
+		}
+	} else {
+		if v := float64(*minScore); math.IsNaN(v) || math.IsInf(v, 0) {
+			return errors.Join(ErrValidation, errors.New("min_score must be a finite number"))
+		}
+		if minScoreOn != MinScoreOnScore && minScoreOn != MinScoreOnRerankScore {
+			return errors.Join(ErrValidation, errors.New(`min_score_on must be "score" or "rerank_score"`))
+		}
+	}
+	if b := budget; b != nil && (b.Tokens < minContextBudgetTokens || b.Tokens > maxContextBudgetTokens) {
+		return errors.Join(ErrValidation, fmt.Errorf("context_budget.tokens must be between %d and %d", minContextBudgetTokens, maxContextBudgetTokens))
+	}
+	return nil
+}
 
 // Search calls POST /v1/tenants/{tid}/indexes/{iid}/search. Either
 // req.Query (text) or req.Vector (pre-computed embedding) must be set.
@@ -18,6 +53,9 @@ func (c *Client) Search(ctx context.Context, tenantID, indexID string, req Searc
 // runSearch applies the optional cache + singleflight envelopes around the
 // HTTP call.
 func (c *Client) runSearch(ctx context.Context, suffix, tenantID, indexID string, req SearchRequest) (*SearchResponse, error) {
+	if err := validateSearchRequest(&req); err != nil {
+		return nil, err
+	}
 	path := indexBasePath(tenantID, indexID) + suffix
 
 	// fingerprint over the request and resource so cache + singleflight
@@ -76,6 +114,16 @@ func (c *Client) runSearch(ctx context.Context, suffix, tenantID, indexID string
 // batch (400 for the whole batch). When an entry has Error set, its
 // Results is nil.
 func (c *Client) BatchSearch(ctx context.Context, tenantID, indexID string, req BatchSearchRequest) (*BatchSearchResponse, error) {
+	for i := range req.Queries {
+		q := &req.Queries[i]
+		var on string
+		if q.MinScoreOn != nil {
+			on = string(*q.MinScoreOn)
+		}
+		if err := validateSearchOptions(q.MinScore, on, q.ContextBudget); err != nil {
+			return nil, fmt.Errorf("queries[%d]: %w", i, err)
+		}
+	}
 	path := indexBasePath(tenantID, indexID) + "/search/batch"
 	var out BatchSearchResponse
 	if err := c.do(ctx, "POST", path, req, &out, &requestOpts{readOnly: true}); err != nil {

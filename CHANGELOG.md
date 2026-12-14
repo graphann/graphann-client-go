@@ -4,6 +4,24 @@ All notable changes to the `graphann` Go SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-12-14
+
+### Changed (breaking)
+
+- Seven fields change type from `float32` to `float64`, to match the `format: double` in the server spec: `RecencyBoost.Weight`, `TenantQuotaResponse.UsedStorageGb`, `LiveStatsResponse.CompressionRatio`, `LiveStatsResponse.BaseDeletedFraction`, and `Temperature` on `LLMSettings` and `LLMSettingsPatch`. The wire format does not change. Migration: use `float64` where you set, pass or annotate these fields.
+
+### Added
+
+- Client-side validation before a search is sent, and for each query of a batch: `min_score_on` without `min_score`, `min_score` without a valid `min_score_on`, a non-finite `min_score`, and `context_budget.tokens` outside 1 to 32768 now fail at once. The error wraps `ErrValidation`. The SDKs do not check the combinations that need server state.
+
+### Fixed
+
+- Servers before the GRAPH-392 fix send `"results": null` for a search, a related search and an org multi-search that find nothing. The server fix (commit 84de3121) is in server v4.151.90. Batch search is not affected: since server v4.91.35 a failed batch entry has `"results": []`, so the 0.13.0 note about batch `null` was wrong. The Go SDK already decoded `null` as an empty slice. A test now pins it for all three calls.
+
+### Changed
+
+- AGENTS.md lists the options the server refuses together in one table, and explains `recency.half_life`, `recency.field` and `context`.
+
 ## [0.13.0] - 2026-12-14
 
 ### Added
