@@ -1,0 +1,8 @@
+package: generated
+generate:
+  models: true
+output-options:
+  # The oneOf body of GET /v1/jobs makes the generator import
+  # github.com/oapi-codegen/runtime. The SDK has no use for those types.
+  exclude-operation-ids:
+    - listAllJobs

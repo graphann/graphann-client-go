@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -1416,6 +1417,34 @@ func TestSearch_LocalResponseLeavesShardFieldsNil(t *testing.T) {
 	}
 	if res.Partial != nil || res.ShardsTotal != nil || res.ShardsOK != nil || res.DegradedShards != nil {
 		t.Errorf("shard fields must stay nil on local path: %+v", res)
+	}
+}
+
+func TestCompactIndex_Shards(t *testing.T) {
+	cases := []struct {
+		name string
+		body map[string]any
+		want []string
+	}{
+		{"sharded index lists shard keys", map[string]any{"index_id": "i", "status": "compacting", "shards": []string{"i#1", "i#2"}}, []string{"i#1", "i#2"}},
+		{"single shard omits the list", map[string]any{"index_id": "i", "status": "compacting"}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(newMockHandler(map[string]http.HandlerFunc{
+				"POST /v1/tenants/t/indexes/i/compact": func(w http.ResponseWriter, r *http.Request) {
+					writeJSON(t, w, 200, tc.body)
+				},
+			}))
+			defer srv.Close()
+			got, err := newTestClient(t, srv).CompactIndex(context.Background(), "t", "i")
+			if err != nil {
+				t.Fatalf("CompactIndex: %v", err)
+			}
+			if !reflect.DeepEqual(got.Shards, tc.want) {
+				t.Fatalf("Shards = %v, want %v", got.Shards, tc.want)
+			}
+		})
 	}
 }
 

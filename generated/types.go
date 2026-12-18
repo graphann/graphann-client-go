@@ -783,30 +783,6 @@ func (e UpsertResourceResponseOperation) Valid() bool {
 	}
 }
 
-// Defines values for ListAllJobsParamsStatus.
-const (
-	ListAllJobsParamsStatusCompleted ListAllJobsParamsStatus = "completed"
-	ListAllJobsParamsStatusFailed    ListAllJobsParamsStatus = "failed"
-	ListAllJobsParamsStatusQueued    ListAllJobsParamsStatus = "queued"
-	ListAllJobsParamsStatusRunning   ListAllJobsParamsStatus = "running"
-)
-
-// Valid indicates whether the value is a known member of the ListAllJobsParamsStatus enum.
-func (e ListAllJobsParamsStatus) Valid() bool {
-	switch e {
-	case ListAllJobsParamsStatusCompleted:
-		return true
-	case ListAllJobsParamsStatusFailed:
-		return true
-	case ListAllJobsParamsStatusQueued:
-		return true
-	case ListAllJobsParamsStatusRunning:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for ListTenantJobsParamsStatus.
 const (
 	ListTenantJobsParamsStatusCompleted ListTenantJobsParamsStatus = "completed"
@@ -1233,6 +1209,22 @@ type ClusterHealthResponse struct {
 // ClusterHealthResponseStatus defines model for ClusterHealthResponse.Status.
 type ClusterHealthResponseStatus string
 
+// ClusterIndexCounts The content of one index summed over its shards in cluster mode. Each shard counts once,
+// from its most caught-up replica, so every node reports the same totals once the replicas
+// converge. Present only on index reads from a cluster node.
+type ClusterIndexCounts struct {
+	Bytes     int64 `json:"bytes"`
+	Chunks    int64 `json:"chunks"`
+	Documents int64 `json:"documents"`
+
+	// Partial True when a shard had no replica that answered, so the totals leave it out.
+	Partial bool `json:"partial"`
+
+	// ShardsOk Shards with at least one replica that answered.
+	ShardsOk    int `json:"shards_ok"`
+	ShardsTotal int `json:"shards_total"`
+}
+
 // ClusterNodeView defines model for ClusterNodeView.
 type ClusterNodeView struct {
 	Addr     *string               `json:"addr,omitempty"`
@@ -1278,6 +1270,11 @@ type CompactAllSkipped struct {
 type CompactResponse struct {
 	IndexId *string `json:"index_id,omitempty"`
 	Message *string `json:"message,omitempty"`
+
+	// Shards Shard keys (`<index_id>#<seq>`) that this call queued next to the
+	// index itself. Absent when this node hosts no sibling shard of
+	// the index.
+	Shards *[]string `json:"shards,omitempty"`
 
 	// Status Always `compacting`, never `compacted`: compaction runs in the
 	// background and nothing has been merged when this returns. Track
@@ -1766,6 +1763,11 @@ type IndexInfo struct {
 	// ChunkerUrl Per-index external chunker URL, if set. Absent for an index on the in-process chunker. See `CreateIndexRequest.chunker_url`.
 	ChunkerUrl *string `json:"chunker_url,omitempty"`
 
+	// Cluster The content of one index summed over its shards in cluster mode. Each shard counts once,
+	// from its most caught-up replica, so every node reports the same totals once the replicas
+	// converge. Present only on index reads from a cluster node.
+	Cluster *ClusterIndexCounts `json:"cluster,omitempty"`
+
 	// Compression On-disk compression mode for index embeddings. Determines how
 	// compaction persists per-vector data and consequently the storage
 	// footprint and search-time behavior.
@@ -1815,10 +1817,14 @@ type IndexInfo struct {
 	LastCompactedAt *time.Time `json:"last_compacted_at,omitempty"`
 
 	// Metadata Arbitrary operator-set key/value metadata for this index.
-	Metadata  *map[string]string `json:"metadata,omitempty"`
-	Name      *string            `json:"name,omitempty"`
-	NumChunks *int               `json:"num_chunks,omitempty"`
-	NumDocs   *int               `json:"num_docs,omitempty"`
+	Metadata *map[string]string `json:"metadata,omitempty"`
+	Name     *string            `json:"name,omitempty"`
+
+	// NumChunks In cluster mode, the cluster total when `cluster.shards_ok` is above zero.
+	NumChunks *int `json:"num_chunks,omitempty"`
+
+	// NumDocs In cluster mode, the cluster total when `cluster.shards_ok` is above zero.
+	NumDocs *int `json:"num_docs,omitempty"`
 
 	// Path On-disk directory the index is stored under.
 	Path *string `json:"path,omitempty"`
@@ -3071,24 +3077,6 @@ type CleanupOrphansParams struct {
 	// this sweep too.
 	StaleFiles *bool `form:"stale_files,omitempty" json:"stale_files,omitempty"`
 }
-
-// ListAllJobsParams defines parameters for ListAllJobs.
-type ListAllJobsParams struct {
-	// Status Filter to one job status.
-	Status *ListAllJobsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
-
-	// Cursor Opaque cursor returned in `next_cursor` of a previous page. A
-	// cursor outside the job-ID character set or longer than 128
-	// characters returns 400.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-
-	// Limit Jobs per page. A value that is not a positive integer returns
-	// 400. A value above 200 falls back to the default of 50.
-	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
-}
-
-// ListAllJobsParamsStatus defines parameters for ListAllJobs.
-type ListAllJobsParamsStatus string
 
 // GetLicenseAuditParams defines parameters for GetLicenseAudit.
 type GetLicenseAuditParams struct {

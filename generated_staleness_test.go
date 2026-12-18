@@ -50,7 +50,7 @@ func TestGeneratedTypesUpToDate(t *testing.T) {
 	}
 
 	tmpOut := filepath.Join(t.TempDir(), "types.go")
-	cmd := exec.Command(oapiCodegen, "-generate", "types", "-package", "generated", "-o", tmpOut, spec)
+	cmd := exec.Command(oapiCodegen, "-config", filepath.Join("scripts", "oapi-codegen.yaml"), "-o", tmpOut, spec)
 	if out, runErr := cmd.CombinedOutput(); runErr != nil {
 		t.Fatalf("oapi-codegen failed: %v\n%s", runErr, out)
 	}

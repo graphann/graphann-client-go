@@ -693,6 +693,9 @@ type CompactResponse struct {
 	IndexID string `json:"index_id"`
 	Status  string `json:"status"`
 	Message string `json:"message,omitempty"`
+	// Shards lists the shard keys (<index_id>#<seq>) that this call queued
+	// next to the index itself. Empty when the node hosts no sibling shard.
+	Shards []string `json:"shards,omitempty"`
 }
 
 // ClearIndexResponse is the body returned by POST .../clear.

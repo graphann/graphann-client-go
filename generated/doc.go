@@ -5,7 +5,7 @@
 // Generator:     github.com/oapi-codegen/oapi-codegen/v2 (cmd/oapi-codegen)
 // Command:
 //
-//	oapi-codegen -generate types -package generated \
+//	oapi-codegen -config scripts/oapi-codegen.yaml \
 //	    -o generated/types.go /path/to/graphann/api/openapi/spec.yaml
 //
 // See scripts/generate-types.sh for the exact invocation used to produce

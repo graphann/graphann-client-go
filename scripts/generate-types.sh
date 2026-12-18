@@ -42,6 +42,7 @@ if [[ ! -f "${SPEC}" ]]; then
   exit 1
 fi
 
-echo "generate-types.sh: ${OAPI_CODEGEN} -generate types -package generated -o ${OUT} ${SPEC}"
-"${OAPI_CODEGEN}" -generate types -package generated -o "${OUT}" "${SPEC}"
+CONFIG="${SCRIPT_DIR}/oapi-codegen.yaml"
+echo "generate-types.sh: ${OAPI_CODEGEN} -config ${CONFIG} -o ${OUT} ${SPEC}"
+"${OAPI_CODEGEN}" -config "${CONFIG}" -o "${OUT}" "${SPEC}"
 echo "generate-types.sh: wrote ${OUT} ($(wc -l < "${OUT}" | tr -d ' ') lines)"

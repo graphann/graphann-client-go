@@ -4,6 +4,25 @@ All notable changes to the `graphann` Go SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.15.0] - 2026-12-18
+
+### Added
+
+- `CompactResponse.Shards`: the shard keys (`<index_id>#<seq>`) that `CompactIndex` queued next to the index. The list is empty when the node hosts no sibling shard. The server sends it since v4.159.6.
+
+### Changed
+
+- `generated/types.go` follows the server spec at `b69f9a84`. It adds `ClusterIndexCounts` and the `cluster` field of an index read.
+- `scripts/generate-types.sh` reads `scripts/oapi-codegen.yaml`. The config leaves out the `listAllJobs` operation, because its `oneOf` body makes the generator import `github.com/oapi-codegen/runtime`. The SDK keeps one dependency.
+
+### Removed (breaking)
+
+- `generated.ListAllJobsParams` and `generated.ListAllJobsParamsStatus`. `ListJobs` does not use them. Migration: if your code imports these types, copy them from v0.14.0 into your own package.
+
+### Not yet supported
+
+- The `cluster` totals of an index read and the `scope=cluster` option of the job list exist as generated types only. The hand-written layer does not expose them yet (GRAPH-464).
+
 ## [0.14.0] - 2026-12-14
 
 ### Changed (breaking)
