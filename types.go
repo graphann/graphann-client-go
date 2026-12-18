@@ -95,6 +95,10 @@ type Index struct {
 	Metadata        map[string]string `json:"metadata,omitempty"`
 	// VectorsExternal reports that the index holds caller-supplied vectors.
 	VectorsExternal bool `json:"vectors_external,omitempty"`
+	// Cluster holds the totals over every shard of the index. The server sets
+	// it on index reads from a cluster node. It is nil on a single node and on
+	// an older server.
+	Cluster *ClusterIndexCounts `json:"cluster,omitempty"`
 
 	// Per-index embedding override; empty backend means the process embedder.
 	EmbeddingBackend   string `json:"embedding_backend,omitempty"`
@@ -785,6 +789,38 @@ type Job struct {
 	StartedAt   *time.Time  `json:"started_at,omitempty"`
 	CompletedAt *time.Time  `json:"completed_at,omitempty"`
 	Error       string      `json:"error,omitempty"`
+}
+
+// ClusterIndexCounts is the content of one index summed over its shards. Each
+// shard counts once, from its most caught-up replica. Partial is true when a
+// shard had no replica that answered, so the totals leave that shard out.
+type ClusterIndexCounts struct {
+	Documents   int64 `json:"documents"`
+	Chunks      int64 `json:"chunks"`
+	Bytes       int64 `json:"bytes"`
+	ShardsTotal int   `json:"shards_total"`
+	ShardsOK    int   `json:"shards_ok"`
+	Partial     bool  `json:"partial"`
+}
+
+// ClusterJob is a job in the cluster view of the job list. Node names the node
+// that holds the job.
+type ClusterJob struct {
+	Node string `json:"node,omitempty"`
+	Job
+}
+
+// ClusterJobsResponse is the body of GET /v1/jobs?scope=cluster on a cluster
+// node. NodesDown lists the nodes that did not answer, and Partial is true
+// when there is one. On a single node the server returns its local list, so
+// the node counts are zero and NodesDown is empty.
+type ClusterJobsResponse struct {
+	Jobs       []ClusterJob `json:"jobs"`
+	NodesDown  []string     `json:"nodes_down"`
+	Total      int          `json:"total"`
+	NodesTotal int          `json:"nodes_total"`
+	NodesOK    int          `json:"nodes_ok"`
+	Partial    bool         `json:"partial"`
 }
 
 // ListJobsRequest is the query for GET /v1/jobs and tenant-scoped

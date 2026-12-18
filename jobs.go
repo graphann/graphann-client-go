@@ -55,3 +55,23 @@ func (c *Client) ListJobs(ctx context.Context, req ListJobsRequest) *Iter[Job] {
 	}
 	return newIter[Job](fetch)
 }
+
+// ListClusterJobs returns the jobs of every cluster node, newest first, from
+// GET /v1/jobs?scope=cluster. Status and Limit are optional. The server refuses
+// a cursor with this scope, so the call returns one page. Jobs live in the
+// memory of the node that runs them: a node that does not answer is listed in
+// NodesDown and the answer is Partial.
+func (c *Client) ListClusterJobs(ctx context.Context, req ListJobsRequest) (*ClusterJobsResponse, error) {
+	q := url.Values{"scope": {"cluster"}}
+	if req.Status != "" {
+		q.Set("status", string(req.Status))
+	}
+	if req.Limit > 0 {
+		q.Set("limit", strconv.Itoa(req.Limit))
+	}
+	var out ClusterJobsResponse
+	if err := c.do(ctx, "GET", "/v1/jobs", nil, &out, &requestOpts{query: q}); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

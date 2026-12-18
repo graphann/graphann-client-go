@@ -4,6 +4,14 @@ All notable changes to the `graphann` Go SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0] - 2026-12-18
+
+### Added
+
+- `Index.Cluster` (`ClusterIndexCounts`): documents, chunks, bytes, shards total, shards ok and partial. A cluster node sets it on an index read.
+- `Client.ListClusterJobs` sends `GET /v1/jobs?scope=cluster` and returns `ClusterJobsResponse`: the jobs of every node with `Node`, plus `NodesDown`, `NodesTotal`, `NodesOK` and `Partial`. It sends no cursor, because the server refuses one.
+- `TestEverySpecPropertyHasAField` fails when a spec response property has no field in the hand-written types.
+
 ## [0.15.0] - 2026-12-18
 
 ### Added
@@ -18,10 +26,6 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 ### Removed (breaking)
 
 - `generated.ListAllJobsParams` and `generated.ListAllJobsParamsStatus`. `ListJobs` does not use them. Migration: if your code imports these types, copy them from v0.14.0 into your own package.
-
-### Not yet supported
-
-- The `cluster` totals of an index read and the `scope=cluster` option of the job list exist as generated types only. The hand-written layer does not expose them yet (GRAPH-464).
 
 ## [0.14.0] - 2026-12-14
 
