@@ -938,6 +938,8 @@ type CleanupOrphansResponse struct {
 	FreedBytes int64    `json:"freed_bytes"`
 	MinAge     string   `json:"min_age,omitempty"`
 	DryRun     bool     `json:"dry_run,omitempty"`
+	// ReembedSpills lists the abandoned re-embed spill directories that the sweep removed.
+	ReembedSpills []string `json:"reembed_spills,omitempty"`
 	// StaleFiles is present only when the stale-file sweep ran.
 	StaleFiles *CleanupStaleFiles `json:"stale_files,omitempty"`
 }

@@ -959,6 +959,9 @@ type AdminCleanupResponse struct {
 	// Example: 1h
 	MinAge string `json:"min_age"`
 
+	// ReembedSpills Absolute paths of abandoned re-embed spill directories removed (or, under dry_run, that would be removed).
+	ReembedSpills *[]string `json:"reembed_spills,omitempty"`
+
 	// Removed Absolute paths removed (or, under dry_run, that would be removed).
 	Removed []string `json:"removed"`
 

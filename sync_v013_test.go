@@ -226,6 +226,33 @@ func TestCleanupOrphansStaleFiles(t *testing.T) {
 	}
 }
 
+func TestCleanupOrphansReembedSpills(t *testing.T) {
+	body := `{"removed":[],"freed_bytes":7,"min_age":"1h0m0s","dry_run":false,"reembed_spills":["/data/.reembed-resume/t/i"]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	c := newTestClient(t, srv)
+
+	got, err := c.CleanupOrphans(context.Background(), 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.ReembedSpills) != 1 || got.ReembedSpills[0] != "/data/.reembed-resume/t/i" {
+		t.Errorf("reembed_spills = %v", got.ReembedSpills)
+	}
+
+	body = `{"removed":[],"freed_bytes":0}`
+	got, err = c.CleanupOrphans(context.Background(), 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.ReembedSpills) != 0 {
+		t.Errorf("absent reembed_spills must decode empty, got %v", got.ReembedSpills)
+	}
+}
+
 func TestSearchFilterMetadataFilterOperatorObjects(t *testing.T) {
 	m := marshalMap(t, SearchFilter{MetadataFilter: map[string]any{
 		"at":       map[string]any{"$gte": "2026-11-03T00:00:00Z"},
