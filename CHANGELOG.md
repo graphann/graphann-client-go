@@ -4,6 +4,16 @@ All notable changes to the `graphann` Go SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-19
+
+### Added
+
+- `CreateAPIKey` answers `ErrConflict` on HTTP 409 and `RevokeAPIKey` or `CreateAPIKey` return an `*APIError` with `RetryAfter` set on HTTP 503 (`service_unavailable`). The client already did both. Tests now pin them.
+
+### Changed
+
+- The vendored spec is from server commit `15f43538`. The spec text of the two API key operations did not change. A 409 or 503 on them needs a server from v4.154.4 or later.
+
 ## [0.17.0] - 2026-12-19
 
 ### Added
