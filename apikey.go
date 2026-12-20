@@ -31,6 +31,15 @@ func (c *Client) RevokeAPIKey(ctx context.Context, tenantID, keyID string) error
 	return c.do(ctx, "DELETE", path, nil, nil, nil)
 }
 
+// DeleteUser calls DELETE /v1/tenants/{tenantID}/users/{userID}.
+// It revokes every key of the user in the tenant and removes the user record.
+// Returns ErrNotFound when the tenant has no record and no key of the user.
+// On HTTP 503 the returned *APIError carries RetryAfter, and a retry finishes the delete.
+func (c *Client) DeleteUser(ctx context.Context, tenantID, userID string) error {
+	path := "/v1/tenants/" + url.PathEscape(tenantID) + "/users/" + url.PathEscape(userID)
+	return c.do(ctx, "DELETE", path, nil, nil, nil)
+}
+
 // ListAPIKeys calls GET /v1/tenants/{tenantID}/api-keys.
 func (c *Client) ListAPIKeys(ctx context.Context, tenantID string) (*ListAPIKeysResponse, error) {
 	var out ListAPIKeysResponse

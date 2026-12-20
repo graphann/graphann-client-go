@@ -183,6 +183,7 @@ func TestSpecOperationCoverage(t *testing.T) {
 		"createAPIKey":      func() error { _, err := c.CreateAPIKey(ctx, tid, CreateAPIKeyRequest{}); return err },
 		"listAPIKeys":       func() error { _, err := c.ListAPIKeys(ctx, tid); return err },
 		"revokeAPIKey":      func() error { return c.RevokeAPIKey(ctx, tid, kid) },
+		"deleteUser":        func() error { return c.DeleteUser(ctx, tid, uid) },
 		"getLLMSettings":    func() error { _, err := c.GetLLMSettings(ctx, oid); return err },
 		"updateLLMSettings": func() error { _, err := c.UpdateLLMSettings(ctx, oid, LLMSettings{}); return err },
 		"deleteLLMSettings": func() error { _, err := c.DeleteLLMSettings(ctx, oid); return err },

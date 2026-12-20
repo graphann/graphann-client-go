@@ -1012,16 +1012,13 @@ type BackupMeta struct {
 	TenantId        *string            `json:"tenant_id,omitempty"`
 }
 
-// BackupScheduleStatus Body of `GET /v1/admin/backups/status`. Mirrors
-// internal/backup.ScheduleStatus. `enabled`, `keep`, `runs_ok` and
-// `runs_failed` are always present in the response -- none of the
-// four carries `omitempty` on the Go struct, so they come back
-// zero-valued (`enabled: false`, `keep: 0`, `runs_ok: 0`,
+// BackupScheduleStatus Body of `GET /v1/admin/backups/status`. `enabled`, `keep`, `runs_ok`
+// and `runs_failed` are always present in the response, so they come
+// back zero-valued (`enabled: false`, `keep: 0`, `runs_ok: 0`,
 // `runs_failed: 0`) rather than omitted when no --backup-cron
 // schedule is configured. Every other field (`schedule`,
 // `interval_seconds`, `next_run`, `last_run`, `last_success`,
-// `last_run_ok`) is `omitempty` on the Go side and is absent until
-// the scheduler has actually populated it.
+// `last_run_ok`) is absent until the scheduler has populated it.
 type BackupScheduleStatus struct {
 	// Enabled True once a scheduler is running (--backup-dir and --backup-cron both set).
 	Enabled bool `json:"enabled"`
@@ -1426,8 +1423,7 @@ type CreateIndexRequest struct {
 	//
 	// The EFFECTIVE chunk size actually used may be smaller than this
 	// value: it is also capped by the configured embedding model's
-	// token limit (e.g. local_onnx's bundled models cap it around 512
-	// bytes), so no chunk is ever built that the model would silently
+	// token limit (for example, a local_onnx model with a short input limit), so no chunk is ever built that the model would silently
 	// truncate. This bound is independent of the [64, 8192] range
 	// checked here — it depends on which embedding model the index
 	// uses — so a chunk_size accepted by this validation can still be

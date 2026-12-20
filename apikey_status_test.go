@@ -56,3 +56,38 @@ func TestRevokeAPIKey_UnavailableKeepsRetryAfter(t *testing.T) {
 		t.Fatalf("want ErrServer with 3s retry-after, got %v retry=%v", err, ae.RetryAfter)
 	}
 }
+
+func TestDeleteUser_HitsUserPathAndReturnsNothingOn204(t *testing.T) {
+	var method, path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path = r.Method, r.URL.EscapedPath()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(srv.Close)
+	c := newTestClient(t, srv)
+	if err := c.DeleteUser(context.Background(), "t", "u 1"); err != nil {
+		t.Fatalf("DeleteUser: %v", err)
+	}
+	if method != "DELETE" || path != "/v1/tenants/t/users/u%201" {
+		t.Fatalf("got %s %s", method, path)
+	}
+}
+
+func TestDeleteUser_NotFoundMapsToErrNotFound(t *testing.T) {
+	c := apiKeyStatusClient(t, "DELETE /v1/tenants/t/users/u_1", 404, "not_found", "")
+	if err := c.DeleteUser(context.Background(), "t", "u_1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("want ErrNotFound, got %v", err)
+	}
+}
+
+func TestDeleteUser_UnavailableKeepsRetryAfter(t *testing.T) {
+	c := apiKeyStatusClient(t, "DELETE /v1/tenants/t/users/u_1", 503, "service_unavailable", "3")
+	err := c.DeleteUser(context.Background(), "t", "u_1")
+	var ae *APIError
+	if !errors.As(err, &ae) {
+		t.Fatalf("want APIError, got %v", err)
+	}
+	if !errors.Is(err, ErrServer) || ae.RetryAfter != 3*time.Second {
+		t.Fatalf("want ErrServer with 3s retry-after, got %v retry=%v", err, ae.RetryAfter)
+	}
+}

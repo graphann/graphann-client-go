@@ -12,7 +12,7 @@ All methods take a `context.Context` first and return `(*T, error)` (or just
 ## Install
 
 Install the GitHub release with
-`go get github.com/graphann/graphann-client-go@v0.18.0`;
+`go get github.com/graphann/graphann-client-go@v0.19.0`;
 see [README installation](README.md#install).
 
 ## Client construction + auth
@@ -267,6 +267,11 @@ for _, k := range list.APIKeys { // wrapper field is APIKeys
 }
 
 err = c.RevokeAPIKey(ctx, tnt.ID, created.ID) // returns only error
+
+// DeleteUser revokes every key of the user and removes the user record.
+// ErrNotFound: no record and no key in this tenant. On 503 the APIError
+// carries RetryAfter, and a retry finishes the delete.
+err = c.DeleteUser(ctx, tnt.ID, "u_1") // returns only error
 ```
 
 ## Error handling idioms

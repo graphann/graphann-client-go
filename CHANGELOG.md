@@ -4,6 +4,17 @@ All notable changes to the `graphann` Go SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-12-20
+
+### Added
+
+- `DeleteUser` calls `DELETE /v1/tenants/{tenantID}/users/{userID}`. It revokes every key of the user in the tenant and removes the user record.
+- `DeleteUser` returns `ErrNotFound` when the tenant has no record and no key of the user. On HTTP 503 it returns an `*APIError` with `RetryAfter` set. A retry finishes the delete.
+
+### Changed
+
+- The vendored spec is from server release v4.167.5 (commit `65f49a70`). It also holds the corrected `reembed_spills` and `Retry-After` text. The only contract change is the new operation `deleteUser`.
+
 ## [0.18.0] - 2026-12-19
 
 ### Added
