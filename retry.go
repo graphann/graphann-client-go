@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"math/rand"
+	"net/http"
 	"time"
 )
 
@@ -28,7 +29,7 @@ type RetryPolicy struct {
 
 // DefaultRetryPolicy returns a sensible default: 3 attempts, 100 ms base
 // backoff, 5 s max, 20% jitter. Retries on ErrRateLimited, ErrServer,
-// ErrIndexNotReady, and ErrNetwork.
+// ErrIndexNotReady, and ErrNetwork. A quota_exceeded response is not retried.
 func DefaultRetryPolicy() RetryPolicy {
 	return RetryPolicy{
 		MaxAttempts:    3,
@@ -46,6 +47,11 @@ func (p RetryPolicy) shouldRetry(err error) bool {
 	}
 	if p.RetryOn != nil && p.RetryOn(err) {
 		return true
+	}
+	// A quota does not clear on retry, although it shares HTTP 429 with rate limits.
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.Status == http.StatusTooManyRequests && apiErr.Code == ErrorCodeQuotaExceeded {
+		return false
 	}
 	switch {
 	case errors.Is(err, ErrRateLimited):

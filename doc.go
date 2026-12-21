@@ -35,7 +35,8 @@
 //
 // The SDK retries on 429 (rate limited) and 503 (service unavailable)
 // using exponential backoff with jitter, honouring Retry-After when the
-// server provides it. Configure with WithRetryPolicy.
+// server provides it. It does not retry a 429 with the code quota_exceeded.
+// Configure with WithRetryPolicy.
 //
 // # Concurrent query coalescing
 //
