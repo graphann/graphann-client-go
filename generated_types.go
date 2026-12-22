@@ -2,12 +2,9 @@ package graphann
 
 import generated "github.com/graphann/graphann-client-go/generated"
 
-// Type aliases for endpoints newly wired from the spec (backups, batch
-// search, compact-all, license status/audit, admin embed-space). These
-// endpoints have no legacy hand-written shape to preserve, so their public
-// request/response types are the generated ones directly — the SDK just
-// re-exports them under the graphann package so callers don't need to
-// import graphann/generated themselves.
+// Type aliases for endpoints whose public request and response types are the
+// generated ones (backups, batch search, compact-all, license status/audit,
+// admin embed-space). Callers do not need to import graphann/generated.
 type (
 	// Backups.
 	BackupSummary         = generated.BackupSummary

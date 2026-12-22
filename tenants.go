@@ -5,8 +5,8 @@ import (
 	"net/url"
 )
 
-// CreateTenant calls POST /v1/tenants. When req.ID is set, the call is
-// idempotent: an existing tenant with that ID is returned.
+// CreateTenant calls POST /v1/tenants. When req.ID names an existing tenant,
+// the server returns it to a node admin and ErrConflict to other callers.
 func (c *Client) CreateTenant(ctx context.Context, req CreateTenantRequest) (*Tenant, error) {
 	var out Tenant
 	if err := c.do(ctx, "POST", "/v1/tenants", req, &out, nil); err != nil {

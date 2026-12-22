@@ -4,7 +4,29 @@ All notable changes to the `graphann` Go SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.20.0] - 2026-12-22
+
+### Security
+
+- An ID of `""`, `"."` or `".."` returns the new error `ErrInvalidID`, and the client sends no request. No escape protects these values, because a URL library or a proxy removes such a path segment. The request then had another target. An empty `ListJobsRequest.TenantID` still selects the jobs of the node.
+- Formatted output (`%v`, `%+v`, `%#v`) of `Client`, `CreateAPIKeyResponse`, `LLMSettings` and `SwitchEmbeddingModelRequest` does not show a key or token. The field and the JSON body keep it.
+
+### Added
+
+- The restore request accepts `ApplyLaterDeletes`. The server then removes from the restored index the document IDs that the source index no longer holds. The SDK sends the field only when you set it, because servers before v4.174.21 answer 400 to it.
+- The restore response has the fields `later_deletes`, `warning` and `deleted_ids`.
+- `GetChunkByUUID` reads a chunk by the UUID that ingest returns. `GetChunk` still takes the integer ID. This needs server v4.174.24 or later: an older server answers 400 to a UUID. A UUID stops working after compaction, and the server then answers 404. On a sharded index a UUID can also answer 404 when another node holds the chunk. The response chunk ID stays an integer.
+- `examples/quickstart` accepts the node admin token in `GRAPHANN_ADMIN_KEY`. It creates the tenant with the token, mints a tenant key and then uses only that key. If the server refuses the key, it continues with the token.
+
+### Changed
+
+- The vendored spec is from server commit `dc7f198c` (release v4.174.24). It adds the restore fields and the chunk UUID form of get-chunk.
+
+### Fixed
+
+- `examples/quickstart` uses the tenant in `GRAPHANN_TENANT_ID` when you also set `GRAPHANN_API_KEY`. It does not create a second tenant that the key cannot open.
+- The short quickstart in `README.md` uses its result, so it compiles.
+- `ListBackups`, `CreateBackup`, `CompactAllIndexes`, `BatchSearch` and `GetEmbedSpaceAdmin` return a pointer to an empty list, not a nil pointer, when a list is `null` or absent. The server sends `null` for a list that it does not set. `*resp.Backups` panicked.
 
 ## [0.19.1] - 2026-12-21
 
@@ -82,7 +104,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Fixed
 
-- Servers before the GRAPH-392 fix send `"results": null` for a search, a related search and an org multi-search that find nothing. The server fix (commit 84de3121) is in server v4.151.90. Batch search is not affected: since server v4.91.35 a failed batch entry has `"results": []`, so the 0.13.0 note about batch `null` was wrong. The Go SDK already decoded `null` as an empty slice. A test now pins it for all three calls.
+- Servers before v4.151.90 send `"results": null` for a search, a related search and an org multi-search that find nothing. Batch search is not affected: since server v4.91.35 a failed batch entry has `"results": []`, so the 0.13.0 note about batch `null` was wrong. The Go SDK already decoded `null` as an empty slice. A test now pins it for all three calls.
 
 ### Changed
 
@@ -266,8 +288,7 @@ see [installation](README.md#install).
 
 ### Fixed
 
-- API-key wire contract corrected to match the server
-  (`internal/server/apikey_handlers.go`). The create response now decodes
+- API-key wire contract corrected to match the server. The create response now decodes
   the one-time secret from the `plaintext` JSON field (was `key`), the list
   response wrapper key is `api_keys` (was `keys`), and the request/response
   structs carry only the fields the server actually emits. Invented fields

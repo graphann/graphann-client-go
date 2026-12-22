@@ -48,8 +48,7 @@ func (c *Client) ListIndexes(ctx context.Context, tenantID string) (*ListIndexes
 
 // UpdateIndex calls PATCH /v1/tenants/{tenantID}/indexes/{indexID}.
 //
-// Accepts optional Compression and Approximate fields. As of v0.3.0 this
-// endpoint is fully functional server-side.
+// Accepts optional Compression and Approximate fields.
 func (c *Client) UpdateIndex(ctx context.Context, tenantID, indexID string, req UpdateIndexRequest) (*Index, error) {
 	var out Index
 	if err := c.do(ctx, "PATCH", indexBasePath(tenantID, indexID), req, &out, nil); err != nil {
@@ -241,6 +240,8 @@ func (c *Client) CompactAllIndexes(ctx context.Context, tenantID string) (*Compa
 	if err := c.do(ctx, "POST", indexCollectionPath(tenantID)+"/compact-all", struct{}{}, &out, nil); err != nil {
 		return nil, err
 	}
+	emptyIfNil(&out.Queued)
+	emptyIfNil(&out.Skipped)
 	return &out, nil
 }
 
@@ -254,5 +255,6 @@ func (c *Client) GetEmbedSpaceAdmin(ctx context.Context) (*EmbedSpaceAdminRespon
 	if err := c.do(ctx, "GET", "/v1/admin/embed-space", nil, &out, nil); err != nil {
 		return nil, err
 	}
+	emptyIfNil(&out.Indexes)
 	return &out, nil
 }

@@ -615,6 +615,24 @@ func (e RebuildGraphResponseRebuilt) Valid() bool {
 	}
 }
 
+// Defines values for RestoreBackupResponseLaterDeletes.
+const (
+	Applied    RestoreBackupResponseLaterDeletes = "applied"
+	NotApplied RestoreBackupResponseLaterDeletes = "not_applied"
+)
+
+// Valid indicates whether the value is a known member of the RestoreBackupResponseLaterDeletes enum.
+func (e RestoreBackupResponseLaterDeletes) Valid() bool {
+	switch e {
+	case Applied:
+		return true
+	case NotApplied:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RestoreBackupResponseStatus.
 const (
 	Restored RestoreBackupResponseStatus = "restored"
@@ -2278,6 +2296,11 @@ type RelatedHop struct {
 
 // RestoreBackupRequest defines model for RestoreBackupRequest.
 type RestoreBackupRequest struct {
+	// ApplyLaterDeletes Also remove from the restored index the document IDs that the source index no longer holds.
+	// The server cannot do this when the source index is gone, was created after the backup, or
+	// when it runs with --raft. The restore still succeeds and `later_deletes` is `not_applied`.
+	ApplyLaterDeletes *bool `json:"apply_later_deletes,omitempty"`
+
 	// DestIndex Must be a new, unused index id -- restore creates it and refuses to overwrite an existing index (index ids are global across tenants).
 	DestIndex string `json:"dest_index"`
 
@@ -2287,9 +2310,18 @@ type RestoreBackupRequest struct {
 
 // RestoreBackupResponse defines model for RestoreBackupResponse.
 type RestoreBackupResponse struct {
-	IndexId *string                      `json:"index_id,omitempty"`
-	Status  *RestoreBackupResponseStatus `json:"status,omitempty"`
+	// DeletedIds Number of document IDs removed by apply_later_deletes.
+	DeletedIds   *int                               `json:"deleted_ids,omitempty"`
+	IndexId      *string                            `json:"index_id,omitempty"`
+	LaterDeletes *RestoreBackupResponseLaterDeletes `json:"later_deletes,omitempty"`
+	Status       *RestoreBackupResponseStatus       `json:"status,omitempty"`
+
+	// Warning Always set. States what the restored index can hold that was deleted or changed after the backup.
+	Warning *string `json:"warning,omitempty"`
 }
+
+// RestoreBackupResponseLaterDeletes defines model for RestoreBackupResponse.LaterDeletes.
+type RestoreBackupResponseLaterDeletes string
 
 // RestoreBackupResponseStatus defines model for RestoreBackupResponse.Status.
 type RestoreBackupResponseStatus string
@@ -3083,6 +3115,12 @@ type GetLicenseAuditParams struct {
 	// or greater than 1000 are all clamped to 1000.
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
+
+// GetChunkParamsChunkID0 defines parameters for GetChunk.
+type GetChunkParamsChunkID0 = int
+
+// GetChunkParamsChunkID1 defines parameters for GetChunk.
+type GetChunkParamsChunkID1 = string
 
 // ListDocumentsByPrefixParams defines parameters for ListDocumentsByPrefix.
 type ListDocumentsByPrefixParams struct {

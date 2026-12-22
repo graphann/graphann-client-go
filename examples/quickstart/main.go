@@ -4,8 +4,14 @@
 // Configure via env:
 //
 //	GRAPHANN_BASE_URL  (default: http://localhost:38888)
-//	GRAPHANN_TENANT_ID (optional; created on the fly when absent)
+//	GRAPHANN_TENANT_ID (optional; an existing tenant, used with GRAPHANN_API_KEY)
 //	GRAPHANN_API_KEY   (optional)
+//	GRAPHANN_ADMIN_KEY (optional; the node admin token)
+//
+// With both a tenant and its key the demo uses that tenant and ignores
+// GRAPHANN_ADMIN_KEY. Otherwise it creates a new tenant. With
+// GRAPHANN_ADMIN_KEY it also mints a key for that tenant and then uses only
+// the key.
 package main
 
 import (
@@ -27,11 +33,15 @@ func main() {
 		graphann.WithSingleflight(100 * time.Millisecond),
 		graphann.WithQueryCache(64, 30*time.Second),
 	}
-	if tID, key := os.Getenv("GRAPHANN_TENANT_ID"), os.Getenv("GRAPHANN_API_KEY"); tID != "" && key != "" {
-		opts = append(opts, graphann.WithAPIKey(tID, key))
+	tID, key := os.Getenv("GRAPHANN_TENANT_ID"), os.Getenv("GRAPHANN_API_KEY")
+	existing := tID != "" && key != ""
+	adminToken := os.Getenv("GRAPHANN_ADMIN_KEY")
+	auth := graphann.WithAdminToken(adminToken)
+	if existing {
+		auth = graphann.WithAPIKey(tID, key)
 	}
 
-	c, err := graphann.NewClient(opts...)
+	c, err := graphann.NewClient(append(opts, auth)...)
 	if err != nil {
 		log.Fatalf("NewClient: %v", err)
 	}
@@ -46,13 +56,37 @@ func main() {
 	}
 	fmt.Printf("server health: %s\n", hr.Status)
 
-	t, err := c.CreateTenant(ctx, graphann.CreateTenantRequest{
-		Name: "quickstart-" + time.Now().UTC().Format("20060102150405"),
-	})
+	var t *graphann.Tenant
+	if existing {
+		t, err = c.GetTenant(ctx, tID)
+	} else {
+		t, err = c.CreateTenant(ctx, graphann.CreateTenantRequest{
+			Name: "quickstart-" + time.Now().UTC().Format("20060102150405"),
+		})
+	}
 	if err != nil {
-		log.Fatalf("CreateTenant: %v", err)
+		log.Fatalf("tenant: %v", err)
 	}
 	fmt.Printf("tenant: %s (%s)\n", t.ID, t.Name)
+
+	if !existing && adminToken != "" {
+		created, kErr := c.CreateAPIKey(ctx, t.ID, graphann.CreateAPIKeyRequest{
+			UserID: "u_quickstart",
+			Name:   "quickstart demo",
+			Role:   graphann.APIKeyRoleAdmin,
+		})
+		if kErr != nil {
+			fmt.Printf("api key: %v (the demo continues with the admin token)\n", kErr)
+		} else {
+			fmt.Printf("api key: %s\n", created.ID)
+			scoped, cErr := graphann.NewClient(append(opts, graphann.WithAPIKey(t.ID, created.Plaintext))...)
+			if cErr != nil {
+				log.Fatalf("NewClient: %v", cErr)
+			}
+			_ = c.Close()
+			c = scoped
+		}
+	}
 
 	compression := "pq"
 	approx := true
@@ -83,7 +117,7 @@ func main() {
 		{ID: "doc-1", Text: "Vector databases enable similarity search at scale."},
 		{ID: "doc-2", Text: "GraphANN traverses an HNSW graph to find neighbours."},
 		{ID: "doc-3", Text: "Product quantization compresses vectors for storage."},
-		{ID: "doc-4", Text: "LEANN recomputes embeddings on-demand for storage savings."},
+		{ID: "doc-4", Text: "GraphANN recomputes embeddings on-demand for storage savings."},
 		{ID: "doc-5", Text: "Hybrid retrieval mixes BM25 with semantic search."},
 		{ID: "doc-6", Text: "An embedding maps a text into a dense vector."},
 		{ID: "doc-7", Text: "Cosine distance is a common similarity metric."},

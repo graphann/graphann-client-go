@@ -14,9 +14,8 @@ type Tenant struct {
 
 // CreateTenantRequest is the body for POST /v1/tenants.
 type CreateTenantRequest struct {
-	// ID is optional. When provided, tenant creation is idempotent: the
-	// existing tenant with this ID is returned. When omitted, the server
-	// generates a fresh ID.
+	// ID is optional. An existing ID returns that tenant to a node admin and
+	// ErrConflict to other callers. When omitted, the server generates an ID.
 	ID   string `json:"id,omitempty"`
 	Name string `json:"name"`
 }

@@ -21,7 +21,7 @@ import (
 )
 
 // Version is the SDK version. Embedded in the User-Agent.
-const Version = "0.19.1"
+const Version = "0.20.0"
 
 // defaultUserAgent is computed once.
 var defaultUserAgent = fmt.Sprintf(
@@ -163,6 +163,9 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any,
 	if ctx == nil {
 		return errors.Join(ErrConfig, errors.New("nil context"))
 	}
+	if err := checkPath(path); err != nil {
+		return err
+	}
 	policy := c.cfg.retry
 	if opts != nil && opts.noRetry {
 		policy = RetryPolicy{MaxAttempts: 1}
@@ -193,6 +196,17 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any,
 		}
 	}
 	return lastErr
+}
+
+// checkPath rejects a path that an empty or dot ID produced. PathEscape turns
+// "/" in an ID into %2F, so such a segment can come only from the whole ID.
+func checkPath(path string) error {
+	for _, segment := range strings.Split(strings.TrimPrefix(path, "/"), "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return fmt.Errorf("%w: %q", ErrInvalidID, segment)
+		}
+	}
+	return nil
 }
 
 // attemptOnce performs a single HTTP attempt. It does not retry.

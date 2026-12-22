@@ -6,3 +6,9 @@ output-options:
   # github.com/oapi-codegen/runtime. The SDK has no use for those types.
   exclude-operation-ids:
     - listAllJobs
+  # The default uuid mapping also imports github.com/oapi-codegen/runtime.
+  type-mapping:
+    string:
+      formats:
+        uuid:
+          type: string

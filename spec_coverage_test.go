@@ -87,10 +87,77 @@ func TestSpecOperationCoverage(t *testing.T) {
 	c := newTestClient(t, srv)
 	ctx := context.Background()
 
-	const (
-		tid, iid, oid, uid = "t1", "i1", "o1", "u1"
-		rid, bid, kid, jid = "r1", "b1", "k1", "j1"
-	)
+	pathIDs := specIDs{tenant: "t1", index: "i1", org: "o1", user: "u1", resource: "r1", backup: "b1", key: "k1", job: "j1"}
+	calls := specCalls(ctx, c, pathIDs)
+
+	params := map[string]string{
+		"tenantID": pathIDs.tenant, "indexID": pathIDs.index, "orgID": pathIDs.org, "userID": pathIDs.user,
+		"resourceID": pathIDs.resource, "backupID": pathIDs.backup, "keyID": pathIDs.key, "jobID": pathIDs.job,
+		"docID": "42", "chunkID": "7",
+	}
+	paramRe := regexp.MustCompile(`\{(\w+)\}`)
+	expand := func(op string, tmpl string) string {
+		return paramRe.ReplaceAllStringFunc(tmpl, func(m string) string {
+			name := m[1 : len(m)-1]
+			if op == "deleteChunk" && name == "chunkID" {
+				return "0" // DeleteChunks sends a placeholder id; the ids ride in the body.
+			}
+			v, ok := params[name]
+			if !ok {
+				t.Errorf("%s: no test value for path param %q", op, name)
+			}
+			return v
+		})
+	}
+
+	ops := specOperations(t)
+	ids := make([]string, 0, len(ops))
+	for id := range ops {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	for _, id := range ids {
+		op := ops[id]
+		call, ok := calls[id]
+		if !ok {
+			t.Errorf("spec operation %s (%s %s) has no SDK call in the coverage table", id, op.method, op.path)
+			continue
+		}
+		mu.Lock()
+		got = nil
+		mu.Unlock()
+		// A decode error on the empty {} body is irrelevant; only the
+		// recorded request line is asserted.
+		_ = call()
+		mu.Lock()
+		reqs := append([]specOp(nil), got...)
+		mu.Unlock()
+		if len(reqs) == 0 {
+			t.Errorf("%s: SDK call sent no request", id)
+			continue
+		}
+		want := specOp{op.method, expand(id, op.path)}
+		if reqs[0] != want {
+			t.Errorf("%s: sent %s %s, spec wants %s %s", id, reqs[0].method, reqs[0].path, want.method, want.path)
+		}
+	}
+	for id := range calls {
+		if _, ok := ops[id]; !ok {
+			t.Errorf("coverage table has %s, which is not a spec operation", id)
+		}
+	}
+}
+
+// specIDs holds the string path IDs that specCalls sends.
+type specIDs struct {
+	tenant, index, org, user, resource, backup, key, job string
+}
+
+// specCalls maps each operationId to the SDK call that sends it.
+func specCalls(ctx context.Context, c *Client, ids specIDs) map[string]func() error {
+	tid, iid, oid, uid := ids.tenant, ids.index, ids.org, ids.user
+	rid, bid, kid, jid := ids.resource, ids.backup, ids.key, ids.job
 	drain := func(it interface {
 		Next(context.Context) bool
 	}) error {
@@ -98,9 +165,8 @@ func TestSpecOperationCoverage(t *testing.T) {
 		return nil
 	}
 
-	// Each entry: operationId -> SDK call. Path params use the constants
-	// above; docID is 42, chunkID is 7 (DeleteChunks sends the 0 placeholder).
-	calls := map[string]func() error{
+	// Each entry: operationId -> SDK call. Path params use ids; docID is 42, chunkID is 7 (DeleteChunks sends the 0 placeholder).
+	return map[string]func() error{
 		"healthCheck":       func() error { _, err := c.Health(ctx); return err },
 		"readinessCheck":    func() error { _, err := c.Ready(ctx); return err },
 		"getLicenseStatus":  func() error { _, err := c.GetLicenseStatus(ctx); return err },
@@ -187,63 +253,5 @@ func TestSpecOperationCoverage(t *testing.T) {
 		"getLLMSettings":    func() error { _, err := c.GetLLMSettings(ctx, oid); return err },
 		"updateLLMSettings": func() error { _, err := c.UpdateLLMSettings(ctx, oid, LLMSettings{}); return err },
 		"deleteLLMSettings": func() error { _, err := c.DeleteLLMSettings(ctx, oid); return err },
-	}
-
-	params := map[string]string{
-		"tenantID": tid, "indexID": iid, "orgID": oid, "userID": uid,
-		"resourceID": rid, "backupID": bid, "keyID": kid, "jobID": jid,
-		"docID": "42", "chunkID": "7",
-	}
-	paramRe := regexp.MustCompile(`\{(\w+)\}`)
-	expand := func(op string, tmpl string) string {
-		return paramRe.ReplaceAllStringFunc(tmpl, func(m string) string {
-			name := m[1 : len(m)-1]
-			if op == "deleteChunk" && name == "chunkID" {
-				return "0" // DeleteChunks sends a placeholder id; the ids ride in the body.
-			}
-			v, ok := params[name]
-			if !ok {
-				t.Errorf("%s: no test value for path param %q", op, name)
-			}
-			return v
-		})
-	}
-
-	ops := specOperations(t)
-	ids := make([]string, 0, len(ops))
-	for id := range ops {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-
-	for _, id := range ids {
-		op := ops[id]
-		call, ok := calls[id]
-		if !ok {
-			t.Errorf("spec operation %s (%s %s) has no SDK call in the coverage table", id, op.method, op.path)
-			continue
-		}
-		mu.Lock()
-		got = nil
-		mu.Unlock()
-		// A decode error on the empty {} body is irrelevant; only the
-		// recorded request line is asserted.
-		_ = call()
-		mu.Lock()
-		reqs := append([]specOp(nil), got...)
-		mu.Unlock()
-		if len(reqs) == 0 {
-			t.Errorf("%s: SDK call sent no request", id)
-			continue
-		}
-		want := specOp{op.method, expand(id, op.path)}
-		if reqs[0] != want {
-			t.Errorf("%s: sent %s %s, spec wants %s %s", id, reqs[0].method, reqs[0].path, want.method, want.path)
-		}
-	}
-	for id := range calls {
-		if _, ok := ops[id]; !ok {
-			t.Errorf("coverage table has %s, which is not a spec operation", id)
-		}
 	}
 }

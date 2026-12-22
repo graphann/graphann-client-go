@@ -43,9 +43,7 @@ func validateSearchOptions(minScore *float32, minScoreOn string, budget *Context
 // Search calls POST /v1/tenants/{tid}/indexes/{iid}/search. Either
 // req.Query (text) or req.Vector (pre-computed embedding) must be set.
 // Honours the Client's query cache and singleflight settings when configured.
-//
-// Note: the /search/text and /search/vector sub-routes were removed server-side
-// as they were strict subsets of /search. Use this method for all search types.
+// Use it for both text and vector search.
 func (c *Client) Search(ctx context.Context, tenantID, indexID string, req SearchRequest) (*SearchResponse, error) {
 	return c.runSearch(ctx, "/search", tenantID, indexID, req)
 }
@@ -128,6 +126,10 @@ func (c *Client) BatchSearch(ctx context.Context, tenantID, indexID string, req 
 	var out BatchSearchResponse
 	if err := c.do(ctx, "POST", path, req, &out, &requestOpts{readOnly: true}); err != nil {
 		return nil, err
+	}
+	emptyIfNil(&out.Responses)
+	for i := range *out.Responses {
+		emptyIfNil(&(*out.Responses)[i].Results)
 	}
 	return &out, nil
 }

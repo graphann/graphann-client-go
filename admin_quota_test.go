@@ -407,8 +407,39 @@ func TestRestoreBackup_OmitsNameWhenUnset(t *testing.T) {
 	if _, err := c.RestoreBackup(context.Background(), "t", "b", RestoreBackupRequest{DestIndex: "i_x"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := body["name"]; ok {
-		t.Errorf("name sent when unset: %+v", body)
+	for _, field := range []string{"name", "apply_later_deletes"} {
+		if _, ok := body[field]; ok {
+			t.Errorf("%s sent when unset: %+v", field, body)
+		}
+	}
+}
+
+func TestRestoreBackup_ApplyLaterDeletes(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(newMockHandler(map[string]http.HandlerFunc{
+		"POST /v1/tenants/t/backups/b/restore": func(w http.ResponseWriter, r *http.Request) {
+			body = decodeBody(t, r)
+			writeJSON(t, w, 200, map[string]any{
+				"status": "restored", "index_id": "i_x",
+				"later_deletes": "applied", "warning": "w", "deleted_ids": 3,
+			})
+		},
+	}))
+	defer srv.Close()
+	c := newTestClient(t, srv)
+	apply := true
+	resp, err := c.RestoreBackup(context.Background(), "t", "b",
+		RestoreBackupRequest{DestIndex: "i_x", ApplyLaterDeletes: &apply})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body["apply_later_deletes"] != true {
+		t.Errorf("apply_later_deletes not sent: %+v", body)
+	}
+	if resp.LaterDeletes == nil || *resp.LaterDeletes != "applied" ||
+		resp.Warning == nil || *resp.Warning != "w" ||
+		resp.DeletedIds == nil || *resp.DeletedIds != 3 {
+		t.Errorf("response not decoded: %+v", resp)
 	}
 }
 

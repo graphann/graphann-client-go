@@ -12,7 +12,7 @@ All methods take a `context.Context` first and return `(*T, error)` (or just
 ## Install
 
 Install the GitHub release with
-`go get github.com/graphann/graphann-client-go@v0.19.1`;
+`go get github.com/graphann/graphann-client-go@v0.20.0`;
 see [README installation](README.md#install).
 
 ## Client construction + auth
@@ -42,14 +42,14 @@ ctx := context.Background()
 
 Other options: `WithHTTPClient`, `WithTLSConfig`, `WithRetryPolicy`,
 `WithUserAgent`, `WithLogger`, `WithSingleflight`, `WithQueryCache`,
-`WithMetricsHook`. Base URL and creds can also come from `GRAPHANN_BASE_URL`,
-`GRAPHANN_TENANT_ID`, `GRAPHANN_API_KEY` (see README).
+`WithMetricsHook`. The client reads no environment variables.
 
 ## Create tenant
 
 ```go
 tnt, err := c.CreateTenant(ctx, graphann.CreateTenantRequest{Name: "demo"})
-// tnt.ID is the tenant ID. CreateTenant is idempotent when you pass ID.
+// tnt.ID is the tenant ID. An existing ID returns ErrConflict unless you
+// send the node admin token, which returns the existing tenant.
 ```
 
 ## Create index
@@ -309,6 +309,13 @@ values have matching `ErrorCode*` constants.
   the only recovery is to rotate (revoke + create).
 - Request body cap is 16 MB server-side. For precomputed-vector ingest this
   limits a batch to roughly 1700 documents — split larger loads.
+- `GetChunk` takes the integer chunk ID. `GetChunkByUUID` takes a UUID from
+  `AddDocumentsResponse.ChunkIDs`. A UUID stops working after compaction: the
+  server then answers 404 (`ErrNotFound`). The response `ChunkID` is always the
+  integer ID.
+  On a sharded index a UUID can also answer 404 when another node holds the
+  chunk. Servers before v4.174.24 answer 400 to a UUID.
+- `DeleteChunks` accepts integer IDs only.
 - `DeleteChunks` always posts to `.../chunks/0`; the path ID is a placeholder
   and the `DeleteChunksRequest.ChunkIDs` body is the source of truth.
 - Bulk-ingested data (`Bulk: true`) is not searchable until `FlushIndex` or a

@@ -121,10 +121,25 @@ func (c *Client) ListDocuments(ctx context.Context, tenantID, indexID string, re
 	return newIter[ListDocumentEntry](fetch)
 }
 
-// GetChunk calls GET /v1/tenants/{tid}/indexes/{iid}/chunks/{chunkID}.
+// GetChunk calls GET /v1/tenants/{tid}/indexes/{iid}/chunks/{chunkID} with the
+// integer chunk ID. Use GetChunkByUUID for the UUID that ingest returns.
 func (c *Client) GetChunk(ctx context.Context, tenantID, indexID string, chunkID int) (*ChunkResponse, error) {
 	var out ChunkResponse
 	path := indexBasePath(tenantID, indexID) + "/chunks/" + strconv.Itoa(chunkID)
+	if err := c.do(ctx, "GET", path, nil, &out, nil); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetChunkByUUID is GetChunk for a chunk UUID from AddDocumentsResponse.ChunkIDs.
+// The ChunkID of the response is the integer ID. A UUID stops working when the
+// server compacts the chunk: the call then returns ErrNotFound. On a sharded
+// index it can also return ErrNotFound when another node holds the chunk.
+// Servers before v4.174.24 answer 400 to a UUID.
+func (c *Client) GetChunkByUUID(ctx context.Context, tenantID, indexID, chunkUUID string) (*ChunkResponse, error) {
+	var out ChunkResponse
+	path := indexBasePath(tenantID, indexID) + "/chunks/" + url.PathEscape(chunkUUID)
 	if err := c.do(ctx, "GET", path, nil, &out, nil); err != nil {
 		return nil, err
 	}

@@ -46,6 +46,7 @@
 // # Result caching
 //
 // When WithQueryCache is configured, search responses are cached locally
-// (LRU + TTL) keyed on (tenantID, indexID, request fingerprint). Cache
-// is invalidated implicitly by TTL only.
+// (LRU + TTL) keyed on (tenantID, indexID, request fingerprint). A successful
+// mutation through the same client clears the cache. External writes can
+// stay cached until the TTL expires.
 package graphann

@@ -1477,7 +1477,7 @@ func TestCompactIndex_409_ConflictCode_IsErrCompactInProgress(t *testing.T) {
 }
 
 // =============================================================================
-// API keys — wire contract (matches server internal/server/apikey_handlers.go)
+// API keys — wire contract (/v1/tenants/{tenantID}/api-keys)
 // =============================================================================
 
 // TestCreateAPIKey_ParsesPlaintext asserts the create response decodes the

@@ -13,7 +13,7 @@ func backupCollectionPath(tenantID string) string {
 
 // CreateBackup calls POST /v1/tenants/{tid}/indexes/{iid}/backups.
 // Snapshots the index into the server's configured backup storage.
-// Registered only when the server was started with --backup-dir; on a
+// Registered only with --backup-dir or --backup-s3-bucket; on a
 // registered-but-disabled deployment every backup route returns 501
 // (ErrNotImplemented), distinguishing "backups are off" from "route
 // missing" (404, ErrNotFound).
@@ -21,6 +21,9 @@ func (c *Client) CreateBackup(ctx context.Context, tenantID, indexID string) (*C
 	var out CreateBackupResponse
 	if err := c.do(ctx, "POST", indexBasePath(tenantID, indexID)+"/backups", struct{}{}, &out, nil); err != nil {
 		return nil, err
+	}
+	if out.Manifest != nil {
+		emptyIfNil(&out.Manifest.Chunks)
 	}
 	return &out, nil
 }
@@ -32,6 +35,7 @@ func (c *Client) ListBackups(ctx context.Context, tenantID string) (*ListBackups
 	if err := c.do(ctx, "GET", backupCollectionPath(tenantID), nil, &out, nil); err != nil {
 		return nil, err
 	}
+	emptyIfNil(&out.Backups)
 	return &out, nil
 }
 
@@ -65,7 +69,7 @@ func (c *Client) DeleteBackup(ctx context.Context, tenantID, backupID string) (*
 // admin cross-tenant backup list ordered newest first. The iterator follows
 // the server's keyset next_cursor, so deleting a backup between pages
 // causes no duplicates or skipped rows. Like the other backup routes it
-// exists only when the server runs with --backup-dir.
+// exists only when the server has backup storage configured.
 func (c *Client) ListAllBackups(ctx context.Context, req ListAllBackupsRequest) *Iter[AdminBackupRow] {
 	fetch := func(ctx context.Context, cursor string) ([]AdminBackupRow, string, error) {
 		out, err := c.ListAllBackupsPage(ctx, req, cursor)

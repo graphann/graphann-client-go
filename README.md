@@ -4,7 +4,7 @@ Official Go client SDK for the [GraphANN](https://graphann.com) vector
 database.
 
 - Module: `github.com/graphann/graphann-client-go`
-- Version: `v0.19.1`
+- Version: `v0.20.0`
 - License: see [`./LICENSE`](./LICENSE)
 
 The SDK speaks the v1 HTTP API and exposes idiomatic Go types for
@@ -15,10 +15,10 @@ tenant, index, document, search, job, cluster, and settings operations.
 Install the tagged release from GitHub:
 
 ```bash
-go get github.com/graphann/graphann-client-go@v0.19.1
+go get github.com/graphann/graphann-client-go@v0.20.0
 ```
 
-## 5-line quickstart
+## Short quickstart
 
 ```go
 c, _ := graphann.NewClient(graphann.WithBaseURL("http://localhost:38888"))
@@ -26,10 +26,27 @@ defer c.Close()
 idx, _ := c.CreateIndex(context.Background(), "t_demo", graphann.CreateIndexRequest{Name: "demo"})
 _, _ = c.AddDocuments(context.Background(), "t_demo", idx.ID, graphann.AddDocumentsRequest{Documents: []graphann.Document{{Text: "hello"}}})
 res, _ := c.Search(context.Background(), "t_demo", idx.ID, graphann.SearchRequest{Query: "hello", K: 5})
+fmt.Println(res.Total)
 ```
 
 A full end-to-end example (tenant + index + ingest + search + hot model
-swap) lives at [`examples/quickstart/main.go`](./examples/quickstart/main.go).
+swap) lives at [`examples/quickstart/main.go`](./examples/quickstart/main.go):
+
+```bash
+GRAPHANN_BASE_URL=http://localhost:38888 \
+GRAPHANN_ADMIN_KEY=<node admin token> \
+go run ./examples/quickstart
+```
+
+Set `GRAPHANN_ADMIN_KEY` when the server requires the node admin token to
+create a tenant. This is the case with `--strict-auth`, or when an admin token
+is configured and any tenant has a key. The example creates the tenant
+with the token, mints a tenant key and then uses only that key. It ignores the
+token when you set both `GRAPHANN_TENANT_ID` and `GRAPHANN_API_KEY`.
+
+The node admin token passes every tenant check on the node, so it reads and
+changes the data of all tenants. Keep it with the operator, and give
+applications a tenant key. The server answers 401 to a wrong token.
 
 ### Cross-encoder reranking (optional)
 
@@ -110,6 +127,22 @@ func (c *Client) CompactIndex  (ctx context.Context, tenantID, indexID string)  
 func (c *Client) ClearIndex    (ctx context.Context, tenantID, indexID string)                             (*ClearIndexResponse, error)
 func (c *Client) CompactAllIndexes(ctx context.Context, tenantID string)                                   (*CompactAllResponse, error)
 func (c *Client) GetEmbedSpaceAdmin(ctx context.Context)                                                   (*EmbedSpaceAdminResponse, error)
+func (c *Client) FlushIndex    (ctx context.Context, tenantID, indexID string)                             (*FlushIndexResponse, error)
+func (c *Client) RebuildGraph  (ctx context.Context, tenantID, indexID string)                             (*RebuildGraphResponse, error)
+func (c *Client) UpsertResource(ctx context.Context, tenantID, indexID, resourceID string, req UpsertResourceRequest) (*UpsertResourceResponse, error)
+
+// Maintenance
+func (c *Client) CleanupOrphans           (ctx context.Context, minAge time.Duration, dryRun bool) (*CleanupOrphansResponse, error)
+func (c *Client) CleanupOrphansWithOptions(ctx context.Context, o CleanupOrphansOptions)           (*CleanupOrphansResponse, error)
+func (c *Client) RunIndexGC               (ctx context.Context, tenantID, indexID string)          (*GCResponse, error)
+func (c *Client) RunAdminGC               (ctx context.Context)                                    (*GCResponse, error)
+
+// License
+func (c *Client) GetLicenseStatus(ctx context.Context)            (*LicenseStatus, error)
+func (c *Client) GetLicenseAudit (ctx context.Context, limit int) ([]LicenseAuditEvent, error)
+
+// Lifecycle
+func (c *Client) Close() error
 
 // Documents
 func (c *Client) AddDocuments         (ctx context.Context, tenantID, indexID string, req AddDocumentsRequest)         (*AddDocumentsResponse, error)
@@ -123,10 +156,12 @@ func (c *Client) BulkDeleteDocuments  (ctx context.Context, tenantID, indexID st
 func (c *Client) BulkDeleteByExternalIDs(ctx context.Context, tenantID, indexID string, req BulkDeleteByExternalIDsRequest) (*BulkDeleteByExternalIDsResponse, error)
 func (c *Client) ListDocuments        (ctx context.Context, tenantID, indexID string, req ListDocumentsRequest)        *Iter[ListDocumentEntry]
 func (c *Client) GetChunk             (ctx context.Context, tenantID, indexID string, chunkID int)                     (*ChunkResponse, error)
+func (c *Client) GetChunkByUUID       (ctx context.Context, tenantID, indexID, chunkUUID string)                      (*ChunkResponse, error)
 func (c *Client) DeleteChunks         (ctx context.Context, tenantID, indexID string, req DeleteChunksRequest)         (*DeleteChunksResponse, error)
 
 // Search — unified: text via req.Query, vector via req.Vector (one of the two required)
 func (c *Client) Search       (ctx context.Context, tenantID, indexID string, req SearchRequest)      (*SearchResponse, error)
+func (c *Client) BatchSearch  (ctx context.Context, tenantID, indexID string, req BatchSearchRequest) (*BatchSearchResponse, error)
 func (c *Client) MultiSearch  (ctx context.Context, orgID, userID string, req MultiSearchRequest)     (*MultiSearchResponse, error)
 func (c *Client) SyncDocuments(ctx context.Context, orgID string, req SyncDocumentsRequest)           (*SyncDocumentsResponse, error)
 func (c *Client) ListUserIndexes  (ctx context.Context, orgID, userID string)                         (*ListIndexesResponse, error)
@@ -155,7 +190,7 @@ func (c *Client) DeleteUser  (ctx context.Context, tenantID, userID string)     
 func (c *Client) ListAPIKeys (ctx context.Context, tenantID string)                          (*ListAPIKeysResponse, error)
 func (c *Client) GetAPIKeyStatus(ctx context.Context)                                         (*APIKeyStatusResponse, error)
 
-// Backups (server must run with --backup-dir)
+// Backups (server needs --backup-dir or --backup-s3-bucket)
 func (c *Client) CreateBackup (ctx context.Context, tenantID, indexID string)                                       (*CreateBackupResponse, error)
 func (c *Client) ListBackups  (ctx context.Context, tenantID string)                                                (*ListBackupsResponse, error)
 func (c *Client) RestoreBackup(ctx context.Context, tenantID, backupID string, req RestoreBackupRequest)            (*RestoreBackupResponse, error)
@@ -239,7 +274,7 @@ not retried. The `ErrorCode*` constants name the values of `APIError.Code`.
   `io.LimitReader(resp.Body, 50 MiB)` to bound memory usage.
 - **gzip**: request bodies remain plain JSON at every size. The SDK
   requests and decodes gzip-compressed responses.
-- **User-Agent**: `graphann-go/0.19.1 (go1.21+; goos/goarch)` by default.
+- **User-Agent**: `graphann-go/0.20.0 (go1.21+; goos/goarch)` by default.
 - **Singleflight**: opt-in with `WithSingleflight(window)`. Concurrent
   identical search requests are coalesced; the result stays sticky for
   `window` after completion.

@@ -48,6 +48,10 @@ var (
 	// exceed the tenant's storage quota. Retrying does not help until the
 	// quota is raised or data is deleted.
 	ErrInsufficientStorage = errors.New("graphann: insufficient storage")
+	// ErrInvalidID is returned before a request is sent when an ID is "", "."
+	// or "..". A URL library or proxy removes such a path segment, and the
+	// request then has another target.
+	ErrInvalidID = errors.New("graphann: ID is not valid in a URL path")
 	// ErrConfig is returned at construction time for invalid SDK options.
 	ErrConfig = errors.New("graphann: invalid configuration")
 )
