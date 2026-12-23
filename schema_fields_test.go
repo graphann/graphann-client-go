@@ -95,6 +95,9 @@ func TestEverySpecPropertyHasAField(t *testing.T) {
 		"JobListResponse":    reflect.TypeOf(ListJobsResponse{}),
 		"ClusterIndexCounts": reflect.TypeOf(ClusterIndexCounts{}),
 		"ClusterJobs":        reflect.TypeOf(ClusterJobsResponse{}),
+
+		"ListDocumentsResponse": reflect.TypeOf(ListDocumentsResponse{}),
+		"ListShardStatus":       reflect.TypeOf(ListShardStatus{}),
 	}
 	for schema, typ := range mirrored {
 		t.Run(schema, func(t *testing.T) {

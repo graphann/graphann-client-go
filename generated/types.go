@@ -13,6 +13,7 @@ import (
 const (
 	APIErrorCodeBadGateway          APIErrorCode = "bad_gateway"
 	APIErrorCodeBadRequest          APIErrorCode = "bad_request"
+	APIErrorCodeChunkUuidUnknown    APIErrorCode = "chunk_uuid_unknown"
 	APIErrorCodeConflict            APIErrorCode = "conflict"
 	APIErrorCodeForbidden           APIErrorCode = "forbidden"
 	APIErrorCodeIndexBuilding       APIErrorCode = "index_building"
@@ -36,6 +37,8 @@ func (e APIErrorCode) Valid() bool {
 	case APIErrorCodeBadGateway:
 		return true
 	case APIErrorCodeBadRequest:
+		return true
+	case APIErrorCodeChunkUuidUnknown:
 		return true
 	case APIErrorCodeConflict:
 		return true
@@ -1038,7 +1041,7 @@ type BackupMeta struct {
 // `interval_seconds`, `next_run`, `last_run`, `last_success`,
 // `last_run_ok`) is absent until the scheduler has populated it.
 type BackupScheduleStatus struct {
-	// Enabled True once a scheduler is running (--backup-dir and --backup-cron both set).
+	// Enabled True once a scheduler is running (--backup-cron and either --backup-dir or --backup-s3-bucket set).
 	Enabled bool `json:"enabled"`
 
 	// IntervalSeconds Cadence derived from the cron spec, in seconds.
@@ -1149,12 +1152,17 @@ type BulkDeleteDocumentsResponse struct {
 
 // ChunkResponse defines model for ChunkResponse.
 type ChunkResponse struct {
+	// ChunkId For display. The server can give the number to another chunk after a compaction, a delete or a
+	// restart, so do not store it and do not use it to delete.
 	ChunkId    *int `json:"chunk_id,omitempty"`
 	ChunkIndex *int `json:"chunk_index,omitempty"`
 	DocumentId *int `json:"document_id,omitempty"`
 
 	// End End byte offset in the original document.
 	End *int `json:"end,omitempty"`
+
+	// ExternalId Set only for an index with more than one shard.
+	ExternalId *string `json:"external_id,omitempty"`
 
 	// Start Start byte offset in the original document.
 	Start *int    `json:"start,omitempty"`
@@ -1517,7 +1525,7 @@ type CreateIndexRequest struct {
 
 // CreateTenantRequest defines model for CreateTenantRequest.
 type CreateTenantRequest struct {
-	// Id Optional custom tenant ID for deterministic creation (idempotent).
+	// Id Optional custom tenant ID. An ID that exists gets 409, or the existing tenant when the request carries the node admin token.
 	Id *string `json:"id,omitempty"`
 
 	// Name Human-readable tenant name.
@@ -1577,7 +1585,10 @@ type Document struct {
 	// FilePath File path within the repository.
 	FilePath *string `json:"file_path,omitempty"`
 
-	// Id Optional custom document ID.
+	// Id Your external ID for the document. Set it when you want to replace, read or delete the
+	// document later: it is the only name that all replicas share and that compaction keeps. A
+	// document that you add with a vector and no `id` has no name after compaction, and it can
+	// then not be deleted alone.
 	Id *string `json:"id,omitempty"`
 
 	// Metadata Arbitrary metadata attached to the document.
@@ -1692,6 +1703,8 @@ type GCResponse struct {
 // `uuid` plus the RBAC/source fields and omits `document_id`, which the
 // enclosing GetDocumentResponse states once.
 type GetDocumentChunk struct {
+	// ChunkId For display. The server can give the number to another chunk after a compaction, a delete or a
+	// restart, so do not store it and do not use it to delete.
 	ChunkId    *int    `json:"chunk_id,omitempty"`
 	ChunkIndex *int    `json:"chunk_index,omitempty"`
 	CommitSha  *string `json:"commit_sha,omitempty"`
@@ -1733,7 +1746,14 @@ type ImportDocumentsRequest struct {
 
 // ImportDocumentsResponse defines model for ImportDocumentsResponse.
 type ImportDocumentsResponse struct {
-	DocumentIds  *[]int                         `json:"document_ids,omitempty"`
+	// DocumentIds Numbers of the import queue, in the order of the request. They are not document IDs of the
+	// index, so do not send them to another route. Use `external_ids`.
+	DocumentIds *[]int `json:"document_ids,omitempty"`
+
+	// ExternalIds The external ID of each document, in the order of the request. It is the `id` of the
+	// document, or an ID that the server makes. It names the document in
+	// `DELETE .../documents/by-external-id` and in `GET .../documents`.
+	ExternalIds  *[]string                      `json:"external_ids,omitempty"`
 	Imported     *int                           `json:"imported,omitempty"`
 	IndexId      *string                        `json:"index_id,omitempty"`
 	Message      *string                        `json:"message,omitempty"`
@@ -2059,10 +2079,23 @@ type ListDocumentEntry struct {
 
 // ListDocumentsResponse defines model for ListDocumentsResponse.
 type ListDocumentsResponse struct {
-	Documents *[]ListDocumentEntry `json:"documents,omitempty"`
+	// DegradedShards Identifiers of the shards that did not answer, when present.
+	DegradedShards *[]string            `json:"degraded_shards,omitempty"`
+	Documents      *[]ListDocumentEntry `json:"documents,omitempty"`
 
-	// NextCursor Cursor to pass back as `?cursor=` for the next page. Absent on the last page.
+	// NextCursor Cursor to pass back as `?cursor=` for the next page. Absent on the last page. A
+	// partial page always carries it.
 	NextCursor *string `json:"next_cursor,omitempty"`
+
+	// Partial Whether one or more shards did not answer, so the page can lack their documents.
+	// Set only for an index with more than one shard, like the three fields below.
+	Partial *bool `json:"partial,omitempty"`
+
+	// ShardsOk Shards that answered this page.
+	ShardsOk *int `json:"shards_ok,omitempty"`
+
+	// ShardsTotal Shards of the index.
+	ShardsTotal *int `json:"shards_total,omitempty"`
 }
 
 // ListIndexesResponse defines model for ListIndexesResponse.
@@ -3010,9 +3043,6 @@ type UpsertResourceResponseOperation string
 // BackupID defines model for backupID.
 type BackupID = string
 
-// ChunkID defines model for chunkID.
-type ChunkID = int
-
 // DocID defines model for docID.
 type DocID = int
 
@@ -3127,7 +3157,8 @@ type ListDocumentsByPrefixParams struct {
 	// Prefix External-ID prefix to match. Omitted/empty matches every document.
 	Prefix *string `form:"prefix,omitempty" json:"prefix,omitempty"`
 
-	// Cursor Opaque pagination cursor from a previous response's `next_cursor`.
+	// Cursor Opaque pagination cursor from a previous response's `next_cursor`. Pass it back
+	// unchanged and with the same `prefix`.
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size. Defaults to 100 and is capped at 1000. A value that

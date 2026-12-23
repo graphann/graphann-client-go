@@ -321,12 +321,18 @@ type ImportDocumentsRequest struct {
 
 // ImportDocumentsResponse is the response from POST .../import.
 type ImportDocumentsResponse struct {
-	IndexID      string `json:"index_id"`
-	Imported     int    `json:"imported"`
-	DocumentIDs  []int  `json:"document_ids"`
-	PendingTotal int    `json:"pending_total"`
-	Status       string `json:"status"`
-	Message      string `json:"message,omitempty"`
+	IndexID  string `json:"index_id"`
+	Imported int    `json:"imported"`
+	// DocumentIDs are numbers of the import queue, not document IDs of the
+	// index. Do not send them to another operation.
+	DocumentIDs []int `json:"document_ids"`
+	// ExternalIDs name the documents in the order of the request: the ID of
+	// the document, or an ID that the server makes. Use them to list, replace
+	// or delete the documents. Servers before v4.177.19 do not send them.
+	ExternalIDs  []string `json:"external_ids,omitempty"`
+	PendingTotal int      `json:"pending_total"`
+	Status       string   `json:"status"`
+	Message      string   `json:"message,omitempty"`
 }
 
 // PendingStatusResponse is the body returned by GET .../pending.
@@ -409,9 +415,46 @@ type DeleteDocumentResponse struct {
 }
 
 // ListDocumentsResponse is the body returned by GET .../documents.
+//
+// NextCursor is opaque and only its absence ends the listing: a page can be
+// short or empty and still have one. The shard fields are set only for an index
+// with more than one shard.
 type ListDocumentsResponse struct {
 	Documents  []ListDocumentEntry `json:"documents"`
 	NextCursor string              `json:"next_cursor,omitempty"`
+	// Partial is true when a shard did not answer, so the page can lack its
+	// documents. A later page returns them.
+	Partial *bool `json:"partial,omitempty"`
+	// ShardsTotal is the number of shards of the index.
+	ShardsTotal *int `json:"shards_total,omitempty"`
+	// ShardsOK is the number of shards that answered this page.
+	ShardsOK *int `json:"shards_ok,omitempty"`
+	// DegradedShards lists the shards that did not answer.
+	DegradedShards []string `json:"degraded_shards,omitempty"`
+}
+
+func (r *ListDocumentsResponse) shardStatus() *ListShardStatus {
+	if r.Partial == nil {
+		return nil
+	}
+	s := &ListShardStatus{Partial: *r.Partial, DegradedShards: r.DegradedShards}
+	if r.ShardsTotal != nil {
+		s.ShardsTotal = *r.ShardsTotal
+	}
+	if r.ShardsOK != nil {
+		s.ShardsOK = *r.ShardsOK
+	}
+	return s
+}
+
+// ListShardStatus tells how many shards answered a page of a listing. It is also
+// the content of APIError.Details on a 503 that a listing returns because no
+// shard can continue it.
+type ListShardStatus struct {
+	DegradedShards []string `json:"degraded_shards,omitempty"`
+	ShardsTotal    int      `json:"shards_total"`
+	ShardsOK       int      `json:"shards_ok"`
+	Partial        bool     `json:"partial"`
 }
 
 // ListDocumentEntry is one document in a ListDocumentsResponse.
@@ -724,20 +767,27 @@ type RebuildGraphResponse struct {
 
 // ChunkResponse is the body returned by GET .../chunks/{chunkID}.
 type ChunkResponse struct {
+	// ChunkID is for display. The server gives the number to another chunk
+	// after a compaction, a delete or a restart.
 	ChunkID    int    `json:"chunk_id"`
 	Text       string `json:"text,omitempty"`
 	DocumentID int    `json:"document_id"`
 	ChunkIndex int    `json:"chunk_index"`
 	Start      int    `json:"start"`
 	End        int    `json:"end"`
+	// ExternalID is set only for an index with more than one shard.
+	ExternalID string `json:"external_id,omitempty"`
 }
 
-// DeleteChunksRequest is the body for DELETE .../chunks/{chunkID}.
+// DeleteChunksRequest is the body of the deprecated DeleteChunks.
+//
+// Deprecated: an integer chunk ID does not name one chunk. Use
+// Client.DeleteChunkByUUID or Client.BulkDeleteByExternalIDs.
 type DeleteChunksRequest struct {
 	ChunkIDs []int `json:"chunk_ids"`
 }
 
-// DeleteChunksResponse is the body returned by DELETE .../chunks/{chunkID}.
+// DeleteChunksResponse is the body returned by DELETE .../chunks/{chunkUUID}.
 type DeleteChunksResponse struct {
 	Deleted int    `json:"deleted"`
 	IndexID string `json:"index_id"`

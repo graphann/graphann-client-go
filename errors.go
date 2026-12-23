@@ -59,11 +59,15 @@ var (
 // Server error codes carried in APIError.Code. They mirror the OpenAPI
 // APIError.code enum exactly; TestErrorCodesMatchSpecEnum enforces it.
 const (
-	ErrorCodeInternal            = "internal_error"
-	ErrorCodeBadRequest          = "bad_request"
-	ErrorCodeUnauthorized        = "unauthorized"
-	ErrorCodeForbidden           = "forbidden"
-	ErrorCodeNotFound            = "not_found"
+	ErrorCodeInternal     = "internal_error"
+	ErrorCodeBadRequest   = "bad_request"
+	ErrorCodeUnauthorized = "unauthorized"
+	ErrorCodeForbidden    = "forbidden"
+	ErrorCodeNotFound     = "not_found"
+	// ErrorCodeChunkUUIDUnknown answers a chunk UUID that the server does not
+	// know. Compaction drops chunk UUIDs and keeps the text, so this does not
+	// mean that the text is deleted.
+	ErrorCodeChunkUUIDUnknown    = "chunk_uuid_unknown"
 	ErrorCodeConflict            = "conflict"
 	ErrorCodeQuotaExceeded       = "quota_exceeded"
 	ErrorCodeRateLimited         = "rate_limited"

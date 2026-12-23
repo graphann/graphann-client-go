@@ -99,9 +99,6 @@ func TestSpecOperationCoverage(t *testing.T) {
 	expand := func(op string, tmpl string) string {
 		return paramRe.ReplaceAllStringFunc(tmpl, func(m string) string {
 			name := m[1 : len(m)-1]
-			if op == "deleteChunk" && name == "chunkID" {
-				return "0" // DeleteChunks sends a placeholder id; the ids ride in the body.
-			}
 			v, ok := params[name]
 			if !ok {
 				t.Errorf("%s: no test value for path param %q", op, name)
@@ -165,7 +162,7 @@ func specCalls(ctx context.Context, c *Client, ids specIDs) map[string]func() er
 		return nil
 	}
 
-	// Each entry: operationId -> SDK call. Path params use ids; docID is 42, chunkID is 7 (DeleteChunks sends the 0 placeholder).
+	// Each entry: operationId -> SDK call. Path params use ids; docID is 42, chunkID is 7.
 	return map[string]func() error{
 		"healthCheck":       func() error { _, err := c.Health(ctx); return err },
 		"readinessCheck":    func() error { _, err := c.Ready(ctx); return err },
@@ -199,7 +196,7 @@ func specCalls(ctx context.Context, c *Client, ids specIDs) map[string]func() er
 		"getDocument":    func() error { _, err := c.GetDocument(ctx, tid, iid, 42); return err },
 		"deleteDocument": func() error { _, err := c.DeleteDocument(ctx, tid, iid, 42); return err },
 		"getChunk":       func() error { _, err := c.GetChunk(ctx, tid, iid, 7); return err },
-		"deleteChunk":    func() error { _, err := c.DeleteChunks(ctx, tid, iid, DeleteChunksRequest{}); return err },
+		"deleteChunk":    func() error { _, err := c.DeleteChunkByUUID(ctx, tid, iid, "7"); return err },
 		"search":         func() error { _, err := c.Search(ctx, tid, iid, SearchRequest{Query: "q"}); return err },
 		"batchSearch":    func() error { _, err := c.BatchSearch(ctx, tid, iid, BatchSearchRequest{}); return err },
 		"compactIndex":   func() error { _, err := c.CompactIndex(ctx, tid, iid); return err },

@@ -10,6 +10,8 @@ import "context"
 //	    // ...
 //	}
 //	if err := it.Err(); err != nil { ... }
+//
+// Only an absent next cursor ends the iteration. A page can be empty before that.
 type Iter[T any] struct {
 	// fetch returns the next page given the previous cursor. Empty
 	// nextCursor terminates iteration.
@@ -22,8 +24,9 @@ type Iter[T any] struct {
 	buf  []T
 	bufN int
 
-	last T
-	err  error
+	last   T
+	err    error
+	shards *ListShardStatus
 }
 
 // newIter constructs an Iter. The first Next call invokes fetch with an
@@ -38,29 +41,20 @@ func (it *Iter[T]) Next(ctx context.Context) bool {
 	if it == nil || it.err != nil || it.finished {
 		return false
 	}
-	if it.bufN < len(it.buf) {
-		it.last = it.buf[it.bufN]
-		it.bufN++
-		return true
-	}
-	// Need to fetch more.
-	if !it.first && it.cursor == "" {
-		it.finished = true
-		return false
-	}
-	it.first = false
-
-	items, next, err := it.fetch(ctx, it.cursor)
-	if err != nil {
-		it.err = err
-		return false
-	}
-	it.buf = items
-	it.bufN = 0
-	it.cursor = next
-	if len(items) == 0 {
-		it.finished = true
-		return false
+	for it.bufN >= len(it.buf) {
+		if !it.first && it.cursor == "" {
+			it.finished = true
+			return false
+		}
+		items, next, err := it.fetch(ctx, it.cursor)
+		if err != nil {
+			it.err = err
+			return false
+		}
+		it.first = false
+		it.buf = items
+		it.bufN = 0
+		it.cursor = next
 	}
 	it.last = it.buf[it.bufN]
 	it.bufN++
@@ -83,6 +77,26 @@ func (it *Iter[T]) Err() error {
 		return nil
 	}
 	return it.err
+}
+
+// Resume clears the error, so that the next Next or NextPage repeats the failed
+// request with the same cursor. Use it after a 429 or 503 that outlasts the
+// retries of the client: wait for APIError.RetryAfter, then call Resume. The
+// iterator continues without a lost or repeated item.
+func (it *Iter[T]) Resume() {
+	if it != nil {
+		it.err = nil
+	}
+}
+
+// Shards returns the shard status of the last page that the iterator fetched.
+// It is nil when the server sent none: only ListDocuments on an index with more
+// than one shard has it.
+func (it *Iter[T]) Shards() *ListShardStatus {
+	if it == nil {
+		return nil
+	}
+	return it.shards
 }
 
 // All consumes the iterator and returns every item. Convenient for
@@ -111,7 +125,7 @@ func (it *Iter[T]) SetCursor(cursor string) {
 
 // NextPage fetches one page from the underlying API and returns the
 // items together with the cursor for the next page. Empty cursor
-// indicates the stream is exhausted. Unlike Next, callers see explicit
+// indicates the stream is exhausted; a page can be empty before that. Unlike Next, callers see explicit
 // page boundaries — useful for UIs that render one page at a time.
 func (it *Iter[T]) NextPage(ctx context.Context) ([]T, string, error) {
 	if it == nil {
@@ -127,13 +141,13 @@ func (it *Iter[T]) NextPage(ctx context.Context) ([]T, string, error) {
 		it.finished = true
 		return nil, "", nil
 	}
-	it.first = false
 
 	items, next, err := it.fetch(ctx, it.cursor)
 	if err != nil {
 		it.err = err
 		return nil, "", err
 	}
+	it.first = false
 	it.cursor = next
 	if next == "" {
 		it.finished = true

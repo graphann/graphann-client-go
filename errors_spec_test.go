@@ -10,6 +10,7 @@ import (
 func TestErrorCodesMatchSpecEnum(t *testing.T) {
 	spec := []string{
 		string(generated.APIErrorCodeBadGateway), string(generated.APIErrorCodeBadRequest),
+		string(generated.APIErrorCodeChunkUuidUnknown),
 		string(generated.APIErrorCodeConflict), string(generated.APIErrorCodeForbidden),
 		string(generated.APIErrorCodeIndexBuilding), string(generated.APIErrorCodeIndexNotReady),
 		string(generated.APIErrorCodeInsufficientStorage), string(generated.APIErrorCodeInternalError),
@@ -21,7 +22,7 @@ func TestErrorCodesMatchSpecEnum(t *testing.T) {
 	}
 	sdk := []string{
 		ErrorCodeInternal, ErrorCodeBadRequest, ErrorCodeUnauthorized, ErrorCodeForbidden,
-		ErrorCodeNotFound, ErrorCodeConflict, ErrorCodeQuotaExceeded, ErrorCodeRateLimited,
+		ErrorCodeNotFound, ErrorCodeChunkUUIDUnknown, ErrorCodeConflict, ErrorCodeQuotaExceeded, ErrorCodeRateLimited,
 		ErrorCodeValidation, ErrorCodeIndexNotReady, ErrorCodeIndexBuilding,
 		ErrorCodeServiceUnavailable, ErrorCodePayloadTooLarge, ErrorCodeInsufficientStorage,
 		ErrorCodeNotImplemented, ErrorCodeBadGateway, ErrorCodeUnprocessable,

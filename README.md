@@ -4,7 +4,7 @@ Official Go client SDK for the [GraphANN](https://graphann.com) vector
 database.
 
 - Module: `github.com/graphann/graphann-client-go`
-- Version: `v0.20.0`
+- Version: `v0.21.0`
 - License: see [`./LICENSE`](./LICENSE)
 
 The SDK speaks the v1 HTTP API and exposes idiomatic Go types for
@@ -15,7 +15,7 @@ tenant, index, document, search, job, cluster, and settings operations.
 Install the tagged release from GitHub:
 
 ```bash
-go get github.com/graphann/graphann-client-go@v0.20.0
+go get github.com/graphann/graphann-client-go@v0.21.0
 ```
 
 ## Short quickstart
@@ -157,6 +157,8 @@ func (c *Client) BulkDeleteByExternalIDs(ctx context.Context, tenantID, indexID 
 func (c *Client) ListDocuments        (ctx context.Context, tenantID, indexID string, req ListDocumentsRequest)        *Iter[ListDocumentEntry]
 func (c *Client) GetChunk             (ctx context.Context, tenantID, indexID string, chunkID int)                     (*ChunkResponse, error)
 func (c *Client) GetChunkByUUID       (ctx context.Context, tenantID, indexID, chunkUUID string)                      (*ChunkResponse, error)
+func (c *Client) DeleteChunkByUUID    (ctx context.Context, tenantID, indexID, chunkUUID string)                      (*DeleteChunksResponse, error)
+// Deprecated: returns ErrConflict and sends no request.
 func (c *Client) DeleteChunks         (ctx context.Context, tenantID, indexID string, req DeleteChunksRequest)         (*DeleteChunksResponse, error)
 
 // Search — unified: text via req.Query, vector via req.Vector (one of the two required)
@@ -232,6 +234,38 @@ document's external ID) and no `Query` or `Vector`. `Hops` (1-3), `Fanout`
 `BatchSearch`, each query is a `generated.SearchRequest` and takes the same
 fields, plus `group_by` and `max_per_doc`.
 
+## Listing documents
+
+```go
+it := c.ListDocuments(ctx, tenantID, indexID, graphann.ListDocumentsRequest{Prefix: "notes/"})
+for {
+    for it.Next(ctx) {
+        doc := it.Item()
+        _ = doc.ID
+        if s := it.Shards(); s != nil && s.Partial {
+            log.Printf("missing for now: %v", s.DegradedShards)
+        }
+    }
+    var ae *graphann.APIError
+    if !errors.As(it.Err(), &ae) || ae.RetryAfter == 0 || ae.Code == graphann.ErrorCodeQuotaExceeded {
+        break
+    }
+    time.Sleep(ae.RetryAfter)
+    it.Resume() // repeats the same cursor
+}
+if err := it.Err(); err != nil {
+    return err
+}
+```
+
+- **End.** Only an absent `next_cursor` ends a listing. A page can be short or empty before that. The cursor is opaque: do not build one from an external ID.
+- **Partial pages.** `it.Shards()` is the shard status of the last page. It is nil for an index with one shard. `Partial` is true when a shard did not answer. The documents of the missing shard come on a later page, possibly after higher IDs. A listing that reaches its end is complete.
+- **Repeats.** After a partial page the server can send an ID again. The iterator drops it. It holds no IDs before the first partial page. After it, the memory grows with the number of IDs that the listing returns.
+- **429 and 503.** The client waits for `Retry-After` and repeats the same cursor, up to its retry limit. After that `Next` returns false and `Err` returns the error. `APIError.Details` of a 503 can hold the shard status. Call `Resume` to continue with the same cursor.
+- **Server upgrade.** Start a listing again if it ran during a server upgrade. An older node can end it early without an error.
+- **Saved cursors.** `NextPage` returns the cursor and `SetCursor` starts a new iterator at it. The new iterator does not know the IDs of the old one, so your code must drop repeats across the two.
+- **Server version.** The merged listing needs server v4.174.43 or later. An older server lists only the shard of the node that answers, and it sends no shard status.
+
 ## Errors
 
 Every operation returns either nil or a wrapped `*APIError`. Use
@@ -274,7 +308,7 @@ not retried. The `ErrorCode*` constants name the values of `APIError.Code`.
   `io.LimitReader(resp.Body, 50 MiB)` to bound memory usage.
 - **gzip**: request bodies remain plain JSON at every size. The SDK
   requests and decodes gzip-compressed responses.
-- **User-Agent**: `graphann-go/0.20.0 (go1.21+; goos/goarch)` by default.
+- **User-Agent**: `graphann-go/0.21.0 (go1.21+; goos/goarch)` by default.
 - **Singleflight**: opt-in with `WithSingleflight(window)`. Concurrent
   identical search requests are coalesced; the result stays sticky for
   `window` after completion.

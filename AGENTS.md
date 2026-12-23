@@ -12,7 +12,7 @@ All methods take a `context.Context` first and return `(*T, error)` (or just
 ## Install
 
 Install the GitHub release with
-`go get github.com/graphann/graphann-client-go@v0.20.0`;
+`go get github.com/graphann/graphann-client-go@v0.21.0`;
 see [README installation](README.md#install).
 
 ## Client construction + auth
@@ -274,6 +274,38 @@ err = c.RevokeAPIKey(ctx, tnt.ID, created.ID) // returns only error
 err = c.DeleteUser(ctx, tnt.ID, "u_1") // returns only error
 ```
 
+## List documents
+
+```go
+it := c.ListDocuments(ctx, tenantID, indexID, graphann.ListDocumentsRequest{Prefix: "notes/"})
+for {
+    for it.Next(ctx) {
+        doc := it.Item()
+        _ = doc.ID
+        if s := it.Shards(); s != nil && s.Partial {
+            log.Printf("missing for now: %v", s.DegradedShards)
+        }
+    }
+    var ae *graphann.APIError
+    if !errors.As(it.Err(), &ae) || ae.RetryAfter == 0 || ae.Code == graphann.ErrorCodeQuotaExceeded {
+        break
+    }
+    time.Sleep(ae.RetryAfter)
+    it.Resume() // repeats the same cursor
+}
+if err := it.Err(); err != nil {
+    return err
+}
+```
+
+- **End.** Only an absent `next_cursor` ends a listing. A page can be short or empty before that. The cursor is opaque: do not build one from an external ID.
+- **Partial pages.** `it.Shards()` is the shard status of the last page. It is nil for an index with one shard. `Partial` is true when a shard did not answer. The documents of the missing shard come on a later page, possibly after higher IDs. A listing that reaches its end is complete.
+- **Repeats.** After a partial page the server can send an ID again. The iterator drops it. It holds no IDs before the first partial page. After it, the memory grows with the number of IDs that the listing returns.
+- **429 and 503.** The client waits for `Retry-After` and repeats the same cursor, up to its retry limit. After that `Next` returns false and `Err` returns the error. `APIError.Details` of a 503 can hold the shard status. Call `Resume` to continue with the same cursor.
+- **Server upgrade.** Start a listing again if it ran during a server upgrade. An older node can end it early without an error.
+- **Saved cursors.** `NextPage` returns the cursor and `SetCursor` starts a new iterator at it. The new iterator does not know the IDs of the old one, so your code must drop repeats across the two.
+- **Server version.** The merged listing needs server v4.174.43 or later. An older server lists only the shard of the node that answers, and it sends no shard status.
+
 ## Error handling idioms
 
 Errors wrap package sentinels — match with `errors.Is`, or pull structured
@@ -313,11 +345,26 @@ values have matching `ErrorCode*` constants.
   `AddDocumentsResponse.ChunkIDs`. A UUID stops working after compaction: the
   server then answers 404 (`ErrNotFound`). The response `ChunkID` is always the
   integer ID.
-  On a sharded index a UUID can also answer 404 when another node holds the
-  chunk. Servers before v4.174.24 answer 400 to a UUID.
-- `DeleteChunks` accepts integer IDs only.
-- `DeleteChunks` always posts to `.../chunks/0`; the path ID is a placeholder
-  and the `DeleteChunksRequest.ChunkIDs` body is the source of truth.
+  Servers before v4.174.24 answer 400 to a UUID.
+- **Integer IDs are for display.** The server gives a chunk ID or a document ID
+  to another chunk or document after a compaction, a delete or a restart. From
+  server v4.177.19, `GetChunk`, `GetDocument`, `DeleteDocument` and
+  `BulkDeleteDocuments` return `ErrConflict` (409) when the ID names more than
+  one item, and always on an index with more than one shard. Store the external
+  ID and use `ListDocuments` with it as prefix, or `BulkDeleteByExternalIDs`.
+- `GetChunkByUUID` on an index with more than one shard asks every replica and
+  sets `ExternalID`. It returns `ErrServer` (503, retried) when a replica did
+  not answer.
+- `DeleteChunkByUUID` deletes one chunk by the UUID from ingest. It sends no
+  body. `ErrNotFound` with code `ErrorCodeChunkUUIDUnknown` means that
+  compaction dropped the UUID; the text can still exist, so delete the document
+  by external ID. After a retry, it can also mean that an earlier attempt
+  deleted the chunk. The server returns `ErrConflict` on an index with more
+  than one shard. It needs server v4.177.19 or later.
+- `DeleteChunks` is deprecated. It sends no request and returns `ErrConflict`,
+  because the server refuses every delete by integer chunk ID.
+- `ImportDocumentsResponse.DocumentIDs` are numbers of the import queue. Keep
+  `ExternalIDs` (server v4.177.19 or later) to find the documents.
 - Bulk-ingested data (`Bulk: true`) is not searchable until `FlushIndex` or a
   build-on-read search. Call `FlushIndex` when you need durability and full
   searchability after a bulk load.

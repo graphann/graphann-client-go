@@ -4,6 +4,33 @@ All notable changes to the `graphann` Go SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-12-23
+
+### Added
+
+- `DeleteChunkByUUID` deletes one chunk by the UUID from `AddDocumentsResponse.ChunkIDs`. Go needs this name because `GetChunk` takes an `int`; Python and TypeScript call the method `delete_chunk` and `deleteChunk`. It sends no body. It needs server v4.177.19 or later; an older server answers 400 and deletes nothing. `ErrNotFound` with the new code `ErrorCodeChunkUUIDUnknown` means that compaction dropped the UUID. The text can still exist, so delete the document by external ID. After a retry, it can also mean that an earlier attempt deleted the chunk.
+- `ImportDocumentsResponse.ExternalIDs` names each imported document, in the order of the request. Keep it to list, replace or delete the documents. `DocumentIDs` are numbers of the import queue. Servers before v4.177.19 do not send `ExternalIDs`.
+- `ChunkResponse.ExternalID` is set for an index with more than one shard.
+- `Iter.Shards` returns the new type `ListShardStatus` for the last page of `ListDocuments`. `Partial` is true when a shard did not answer. `ListDocumentsResponse` has the fields `Partial`, `ShardsTotal`, `ShardsOK` and `DegradedShards`.
+- `Iter.Resume` continues an iterator after an error. The next call repeats the request with the same cursor.
+
+### Changed
+
+- **Breaking:** `DeleteChunks` no longer sends a request. It always returns an error.
+- The documentation of `GetChunk`, `GetDocument`, `DeleteDocument` and `BulkDeleteDocuments` states that the integer ID is for display. From server v4.177.19 these calls return `ErrConflict` when the ID names more than one item, and always on an index with more than one shard.
+- `GetChunkByUUID` on an index with more than one shard asks every replica from server v4.177.19. It returns `ErrServer` (503 with `Retry-After`, retried) when a replica did not answer.
+- The document listing drops an ID that the server sends again after a partial page. From the first partial page on, it keeps the returned IDs in memory. A listing without a partial page keeps none.
+- The document listing by prefix now covers every shard of an index. The merged listing needs server v4.174.43 or later. An older server lists only the shard of the node that answers, and it sends no shard status.
+- The vendored spec is from server commit `032c3198` (release v4.177.19).
+
+### Deprecated
+
+- `DeleteChunks` and `DeleteChunksRequest`. From server v4.177.19 every delete by integer chunk ID answers 409, and on an older server the ID can name a chunk of another document. `DeleteChunks` now sends no request and returns an error that matches `ErrConflict` and names `DeleteChunkByUUID` and `BulkDeleteByExternalIDs`.
+
+### Fixed
+
+- `Iter.Next` and `Iter.All` do not stop at an empty page that has a next cursor. They ended the listing early and returned no error. This applies to `ListDocuments`, `ListJobs` and `ListAllBackups`.
+
 ## [0.20.0] - 2026-12-22
 
 ### Security
